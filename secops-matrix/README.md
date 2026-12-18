@@ -1,115 +1,80 @@
-# Secops-matrix: multi-repo reference project
+# Secops-matrix: multi-repo reference project (Jenkins + Docker Compose over SSH)
 
-A security risk-matrix app (React + Node + Python + Postgres behind an nginx reverse proxy) built to show **one reusable Jenkins pipeline serving many repos**, with **deployment kept in its own repo** (GitOps).
+Security risk-matrix app: React + Node + Python + Postgres behind an nginx reverse proxy.
+**CI and CD both run in Jenkins from one shared library.** Deployment is plain Docker Compose on a Linux host, reached over SSH (or run by hand). No Kubernetes, no Argo CD.
 
-Each top-level folder here is meant to be its own Git repository. They are side by side only for the demo.
-
-## The repos
+Each top-level folder is meant to be its own Git repository.
 
 | Repo | Contents | Jenkinsfile |
 |---|---|---|
-| `jenkins-shared-library` | All pipeline logic (`vars/*.groovy`) | n/a (it is the library) |
+| `jenkins-shared-library` | All pipeline logic (`vars/*.groovy`) | n/a |
 | `secops-matrix-frontend` | React UI + static nginx image | `standardPipeline(name:'frontend', type:'react')` |
 | `secops-matrix-node-api` | Express API, system of record for findings | `standardPipeline(name:'node-api', type:'node')` |
-| `secops-matrix-python-api` | FastAPI risk-scoring engine | `standardPipeline(name:'python-api', type:'python')` |
+| `secops-matrix-python-api` | FastAPI risk-scoring engine, pre-commit hooks | `standardPipeline(name:'python-api', type:'python')` |
 | `secops-matrix-nginx-proxy` | Public reverse proxy config + image | `standardPipeline(name:'nginx-proxy', type:'nginx')` |
-| `secops-matrix-db` | Flyway migrations (schema as code) | `standardPipeline(name:'db-migrations', type:'db')` |
-| `secops-matrix-deploy` | Kustomize base + dev/staging/prod overlays, Argo CD, local compose | `promotePipeline()` |
+| `secops-matrix-db` | Flyway migrations | `standardPipeline(name:'db-migrations', type:'db')` |
+| `secops-matrix-deploy` | `docker-compose.yml`, `envs/*.env` (tags per env), deploy/rollback scripts | `deployPipeline()` |
 
-Adding a new project means a new repo and a 2-line Jenkinsfile. Nothing else changes.
+A new project = a new repo + a 2-line Jenkinsfile.
 
-## Runtime flow (what a request does)
-
-```
-Browser
-  |  https://www.secops-matrix.example.com
-  v
-Ingress (TLS) --> nginx-proxy :8080   (rate limit, security headers, the only public pod)
-                    |-- /            --> frontend :8080    (React static files)
-                    |-- /api/*       --> node-api :3000    (REST, validation)
-                    |                        |-- SQL --------> postgres :5432
-                    |                        '-- POST /score -> python-api :8000 (risk = likelihood x impact)
-                    '-- /risk-engine/ --> python-api (internal tools only)
-```
-NetworkPolicies default-deny; only the proxy reaches the apps, only node-api reaches Postgres and python-api.
-
-## Delivery flow (code to production)
+## Runtime (one Docker host per environment)
 
 ```
-dev pushes to app repo (e.g. node-api)
-        |
-        v
-Jenkins multibranch picks up the repo's Jenkinsfile -> loads secops-shared-lib@v1
-        |
-  1 gitleaks (secrets)        fail on any secret
-  2 tests (per type)          npm / pytest / nginx -t / sqlfluff
-  3 Semgrep + Trivy fs        SAST + dependency CVEs, in parallel
-  4 docker build
-  5 Trivy image               fail on HIGH/CRITICAL
-  6 (main only) push + syft SBOM + cosign sign/attest
-  7 (main only) gitopsBump    clone deploy repo, `kustomize edit set image`, commit to overlays/dev
-        |
-        v
-secops-matrix-deploy (Git is the source of truth)
-        |
-        v  Argo CD watches the repo
-   dev  --- auto-sync ---> cluster (PreSync Job runs Flyway first, then APIs roll out)
-        |
-        |  run the deploy repo's Jenkins job: SERVICE=node-api FROM=dev TO=staging
-        v
-   promotePipeline: read tag from dev -> cosign verify -> kustomize edit in staging -> kubeconform -> commit
-        |
-        |  same job: FROM=staging TO=prod  (adds a manual approval by release-managers)
-        v
-   prod (Argo CD sync is manual-gated)
+Browser -> host:PUBLIC_PORT -> nginx-proxy -+-> frontend   (React static)
+                                            +-> node-api   -> postgres   (internal network, no outside route)
+                                            |        '-> python-api (risk score)
+                                            '-> /risk-engine/ -> python-api
 ```
 
-Key design rules:
-1. **App pipelines can only write to `overlays/dev`.** Staging and prod change only through the deploy repo's pipeline, so every prod change is a reviewed, signed, audited Git commit.
-2. **The same image digest moves through every environment.** Nothing is rebuilt between dev and prod.
-3. **Unsigned images cannot be promoted** (`cosign verify` stage).
-4. **Rollback = `git revert`** in the deploy repo.
-5. **DB changes ship as a PreSync Job**, so the schema is ready before new API pods start. Write migrations backward compatible (expand, then contract).
+## Delivery flow
 
-## Walkthrough video: commit to deployment (`demo/`)
-
-`demo/secops-matrix-dev-to-deploy.mp4` (4m18s, no audio, on-screen subtitles) shows one change travelling the whole path:
-feature branch, code, a commit **blocked** by pre-commit hooks (secret + lint), the fix, a rejected commit message, push, PR checks, merge, the main build bumping the deploy repo, the rendered diff Argo CD would apply, promotion to staging, the prod approval gate, and rollback with `git revert`.
-
-It is a recording of a real run (`demo/run_demo.sh`), not a mock-up. Regenerate it with `demo/make_video.sh`.
-- **Really executed:** git, pre-commit hooks, ruff, pytest, bandit, secrets scan, `kustomize edit/build`, commits and pushes to a local deploy repo.
-- **Not executed (no Docker, Jenkins server or cluster in the sandbox):** image build, Trivy, SBOM, push, cosign, Argo CD sync. `demo/ci_local.sh` mirrors the Jenkins stages and prints each skipped stage as SKIPPED.
-
-Pre-commit hooks live in `secops-matrix-python-api/.pre-commit-config.yaml` (install once: `pip install pre-commit && pre-commit install`). Jenkins re-runs the same checks, so `--no-verify` cannot get past CI.
-
-## Try it locally (needs Docker)
-
-```bash
-mkdir secops && cd secops
-# clone every repo side by side, or copy these folders
-docker compose -f secops-matrix-deploy/compose/docker-compose.yml up --build
-open http://localhost:8080
-curl -s localhost:8080/api/findings | jq
-curl -s -X POST localhost:8080/api/findings -H 'content-type: application/json' \
-  -d '{"title":"Open RDP","asset":"vm-12","likelihood":"high","impact":"high"}'
 ```
+git commit  -> pre-commit hooks (secrets, lint, tests, conventional message)
+git push    -> Jenkins multibranch: standardPipeline
+                 gitleaks -> tests -> Semgrep + Trivy fs -> build -> Trivy image
+                 (main only) push + SBOM + cosign sign
+                 (main only) bumpTag: edits envs/dev.env in the deploy repo   [commit = audit trail]
+                 (main only) triggers deploy job: ACTION=deploy ENV=dev
+deploy job (deploy repo, deployPipeline):
+                 validate -> scripts/remote-deploy.sh dev
+                     tar+ssh the compose file and scripts to DEPLOY_HOST
+                     on the host, deploy.sh: pull -> start DB -> run migrations -> up -d -> health check
+                     health check fails -> automatic rollback to previous.env
+promote:  Jenkins "deploy" job, ACTION=promote ENV=staging  (copies dev tags -> staging, commits, deploys)
+          ACTION=promote ENV=prod -> waits for release-managers approval first
+rollback: ACTION=rollback ENV=prod   or by hand:  ./scripts/remote-deploy.sh prod rollback
+```
+
+Rules: app pipelines may only change `envs/dev.env`. The same image tag moves dev -> staging -> prod (nothing is rebuilt). Manual and Jenkins deploys run the identical script, so "deploy by hand" is always available.
 
 ## One-time setup
 
-1. Jenkins: register the library (see `jenkins-shared-library/README.md`), add the four credentials, make sure agents carry docker, gitleaks, semgrep, trivy, syft, cosign, kustomize, kubeconform.
-2. Jenkins: one Multibranch job per repo (or a GitHub Organization folder, which discovers every repo with a Jenkinsfile automatically).
-3. Cluster: install Argo CD and `kubectl apply -f secops-matrix-deploy/argocd/applications.yaml`.
-4. Create the Secrets that are intentionally not in Git: `postgres-credentials` (username, password), `app-db-url` (url), `secops-matrix-tls`. Use External Secrets with Key Vault / Secrets Manager in real environments.
-5. Put your cosign public key at `secops-matrix-deploy/cosign.pub`.
+1. **Jenkins**: register the library (see its README), add credentials `registry-creds`, `cosign-key`, `cosign-password`, `deploy-repo-ssh` (git), `deploy-ssh` (SSH key for the `deploy` user). Agents need docker, git, ssh, gitleaks, semgrep, trivy, syft, cosign. Create multibranch jobs per repo, and a job `secops-matrix-deploy/main` for the deploy repo.
+2. **Each target host**: Docker + Compose v2, a `deploy` user in the `docker` group with the Jenkins public key, `docker login` to the registry, and `/opt/secops-matrix/<env>/secrets.env` (see `secops-matrix-deploy/README.md`).
+3. Edit `envs/*.env`: `REGISTRY`, `DEPLOY_HOST`, `DEPLOY_DIR`, `PUBLIC_PORT`. Leave `DEPLOY_HOST=` empty to deploy onto the machine you run the script on.
+4. Put TLS in front of `nginx-proxy` (host nginx/Caddy/cloud LB) for staging and prod.
 
-## What was and was not verified here
+## Try the deploy flow without Jenkins (needs Docker + a registry holding the images)
 
-Verified: all YAML parses, the Python tests pass (2/2), Node syntax checks.
-Not run (no Docker daemon or kustomize in this sandbox): image builds, `docker compose up`, `kustomize build`, `nginx -t`, and the Jenkins Groovy itself. Treat the first run in your Jenkins as a shakedown. Placeholders to replace: `registry.example.com`, the `acme/...` Git URLs, `secops-matrix.example.com`.
+```bash
+cd secops-matrix-deploy
+# local single-machine mode: DEPLOY_HOST empty
+sed -i 's/^DEPLOY_HOST=.*/DEPLOY_HOST=/; s#^DEPLOY_DIR=.*#DEPLOY_DIR=$HOME/secops-dev#' envs/dev.env
+mkdir -p ~/secops-dev && printf 'POSTGRES_USER=secops\nPOSTGRES_PASSWORD=localdev\n' > ~/secops-dev/secrets.env
+./scripts/remote-deploy.sh dev && curl localhost:8081/healthz
+```
+
+## What was verified
+
+- Python API tests pass; Node syntax checks; deploy-repo YAML parses.
+- `secops-matrix-deploy/test/test_deploy.sh` passes: ordering (pull, DB, migrate, up), health-gated success, automatic rollback on a failed health check, manual rollback, refusal without `secrets.env`. It uses a **stubbed `docker`**, so it proves script logic, not container behaviour.
+- **Not yet run anywhere:** `docker compose config/up`, image builds, the Jenkins Groovy, SSH to a real host. The first run on your system is the real shakedown.
+
+`demo/OUTDATED-gitops-argocd-walkthrough.mp4` was recorded before the switch and still shows Argo CD and Kustomize. The commit, hooks, CI and merge parts are still accurate; steps 7 to 10 are not.
 
 ## Consultant lens
 
-- **Why a shared library:** one place to fix a CVE-scan policy for N repos. Change once, tag `v1.1`, roll out per repo by bumping the tag.
-- **Why a separate deploy repo:** different access control (developers write apps, release managers approve prod), a clean audit trail, and Argo CD gets a single source of truth.
-- **Trade-off:** more repos means more onboarding overhead. Worth it past roughly 3 services or 2 teams; for a solo prototype a monorepo is faster.
-- **Cost:** the stack is OSS; the real spend is agents and the cluster. Dev and staging can share a small node pool; use a managed Postgres in prod instead of the StatefulSet shown.
+- **Why Compose + SSH:** the cheapest thing that is still repeatable and auditable: one script, one tag file in Git, health-gated with auto-rollback. Fits 1 to a few hosts.
+- **Limits:** single host means no zero-downtime rolling updates (a few seconds of restart per service) and no auto-healing if the host dies. Move to Swarm or Kubernetes when you need either.
+- **Risk:** Jenkins holds an SSH key into every host. Use a dedicated `deploy` user, restrict it to Docker, one key per environment, and require approval for prod (already enforced).
+- **Cost:** no cluster, no Argo. Cost is the VMs plus Jenkins agents; Postgres in a container is fine for dev/staging, use a managed or backed-up DB for prod.

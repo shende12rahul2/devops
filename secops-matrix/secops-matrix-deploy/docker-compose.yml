@@ -1,0 +1,72 @@
+# One file, three environments. Image tags and ports come from envs/<env>.env, passwords from secrets.env on the server.
+# Run by hand:  docker compose --env-file release.env --env-file secrets.env up -d
+name: secops-matrix-${ENV_NAME}
+
+x-app: &app
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: ["/tmp"]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: secops
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d secops"]
+      interval: 5s
+      retries: 20
+
+  db-migrate:                       # one-shot; deploy.sh runs it BEFORE the apps are updated
+    image: ${REGISTRY}/db-migrations:${DB_MIGRATIONS_TAG}
+    profiles: ["migrate"]
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/secops
+      FLYWAY_USER: ${POSTGRES_USER}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on: {postgres: {condition: service_healthy}}
+    networks: [data]
+
+  python-api:
+    <<: *app
+    image: ${REGISTRY}/python-api:${PYTHON_API_TAG}
+    networks: [app]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://127.0.0.1:8000/healthz')"], interval: 10s, retries: 5}
+
+  node-api:
+    <<: *app
+    image: ${REGISTRY}/node-api:${NODE_API_TAG}
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/secops
+      RISK_URL: http://python-api:8000
+    depends_on: {python-api: {condition: service_healthy}, postgres: {condition: service_healthy}}
+    networks: [app, data]
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"], interval: 10s, retries: 5}
+
+  frontend:
+    <<: *app
+    image: ${REGISTRY}/frontend:${FRONTEND_TAG}
+    networks: [app]
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 10s, retries: 5}
+
+  nginx-proxy:                      # the only published port
+    <<: *app
+    image: ${REGISTRY}/nginx-proxy:${NGINX_PROXY_TAG}
+    ports: ["${PUBLIC_PORT}:8080"]
+    depends_on: {frontend: {condition: service_healthy}, node-api: {condition: service_healthy}, python-api: {condition: service_healthy}}
+    networks: [app]
+
+networks:
+  app: {}
+  data: {internal: true}            # postgres has no route to the outside world
+
+volumes:
+  pgdata: {}

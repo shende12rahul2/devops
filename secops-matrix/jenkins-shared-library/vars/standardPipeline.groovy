@@ -9,7 +9,8 @@ def call(Map cfg = [:]) {
     registry    : 'registry.example.com/secops-matrix',
     deployRepo  : 'git@github.com:acme/secops-matrix-deploy.git',
     deployBranch: 'main',
-    devOverlay  : 'overlays/dev',
+    deployJob   : 'secops-matrix-deploy/main',   // Jenkins job that deploys (deployPipeline)
+    autoDeployEnv: 'dev',                         // staging/prod only via the deploy job's promote action
     testCmd     : '',                         // optional override of the default test command
     trivySeverity: 'HIGH,CRITICAL',
     failOnVuln  : true,
@@ -40,14 +41,17 @@ def call(Map cfg = [:]) {
         when { branch 'main' }
         steps { script { publishImage(env.IMAGE, env.IMAGE_TAG) } }
       }
-      stage('Update deploy repo (dev)') {
+      stage('Bump tag + deploy to dev') {
         when { branch 'main' }
-        steps { script { gitopsBump(c.deployRepo, c.deployBranch, c.devOverlay, c.name, env.IMAGE, env.IMAGE_TAG) } }
+        steps { script {
+          bumpTag(c.deployRepo, c.deployBranch, c.autoDeployEnv, c.name, env.IMAGE_TAG)
+          build job: c.deployJob, wait: true, parameters: [string(name: 'ACTION', value: 'deploy'), string(name: 'ENV', value: c.autoDeployEnv)]
+        } }
       }
     }
     post {
       always  { sh "docker rmi ${env.IMAGE}:${env.IMAGE_TAG} || true"; archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true }
-      success { echo "Built ${env.IMAGE}:${env.IMAGE_TAG}. Argo CD will roll it out to dev." }
+      success { echo "Built ${env.IMAGE}:${env.IMAGE_TAG} and deployed it to ${c.autoDeployEnv}." }
       failure { echo "Pipeline failed - check the first red stage." }
     }
   }

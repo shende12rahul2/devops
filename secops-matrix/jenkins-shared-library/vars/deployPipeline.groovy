@@ -1,0 +1,61 @@
+// Jenkinsfile of the deploy repo. One job, three actions:
+//   deploy   - ship whatever tags are in envs/<ENV>.env (this is what app pipelines trigger for dev)
+//   promote  - copy the tags of the previous env (dev->staging, staging->prod), commit, then deploy. Prod asks for approval.
+//   rollback - re-apply the previous release on the host
+def call(Map cfg = [:]) {
+  pipeline {
+    agent { label cfg.agentLabel ?: 'docker' }
+    options { timestamps(); disableConcurrentBuilds(); timeout(time: 30, unit: 'MINUTES') }
+    parameters {
+      choice(name: 'ACTION', choices: ['deploy', 'promote', 'rollback'], description: 'What to do')
+      choice(name: 'ENV',    choices: ['dev', 'staging', 'prod'],        description: 'Target environment')
+    }
+    stages {
+      stage('Checkout') { steps { checkout scm } }
+      stage('Validate') {
+        steps { sh '''
+          set -e
+          test -f envs/${ENV}.env
+          grep -q "^DEPLOY_HOST=" envs/${ENV}.env
+          ! grep -q "=bootstrap$" envs/${ENV}.env || echo "WARNING: ${ENV} still has bootstrap tags"
+          docker compose --env-file envs/${ENV}.env config -q 2>/dev/null || echo "compose config check skipped/failed (secrets.env lives on the server)"
+        ''' }
+      }
+      stage('Promote tags') {
+        when { expression { params.ACTION == 'promote' } }
+        steps { script {
+          if (params.ENV == 'dev') error 'dev has no upstream; use ACTION=deploy'
+          def from = params.ENV == 'staging' ? 'dev' : 'staging'
+          if (params.ENV == 'prod') {
+            timeout(time: 4, unit: 'HOURS') { input message: "Promote ${from} release to PROD?", submitter: 'release-managers' }
+          }
+          sshagent(credentials: ['deploy-repo-ssh']) { sh """
+            set -e
+            for k in FRONTEND_TAG NODE_API_TAG PYTHON_API_TAG NGINX_PROXY_TAG DB_MIGRATIONS_TAG; do
+              v=\$(grep "^\$k=" envs/${from}.env | cut -d= -f2)
+              sed -i "s/^\$k=.*/\$k=\$v/" envs/${params.ENV}.env
+            done
+            git config user.name jenkins-ci && git config user.email jenkins@example.com
+            git add -A && git diff --cached --quiet || git commit -m "promote: ${from} -> ${params.ENV} (build ${env.BUILD_NUMBER})"
+            git push origin HEAD:main
+          """ }
+        } }
+      }
+      stage('Deploy') {
+        when { expression { params.ACTION in ['deploy', 'promote'] } }
+        steps { script { deployCompose(params.ENV, 'deploy') } }
+      }
+      stage('Rollback') {
+        when { expression { params.ACTION == 'rollback' } }
+        steps { script {
+          if (params.ENV == 'prod') { timeout(time: 1, unit: 'HOURS') { input message: 'Roll PROD back to the previous release?', submitter: 'release-managers' } }
+          deployCompose(params.ENV, 'rollback')
+        } }
+      }
+    }
+    post {
+      success { echo "${params.ACTION} ${params.ENV}: OK" }
+      failure { echo "${params.ACTION} ${params.ENV}: FAILED. deploy.sh auto-rolls back on a failed health check; check the log above." }
+    }
+  }
+}
