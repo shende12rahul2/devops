@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+# CI edits ONLY the 'images:' block below (dev from app pipelines, staging/prod from the promote pipeline).
+images:
+  - {name: frontend,      newName: registry.example.com/secops-matrix/frontend,      newTag: bootstrap}
+  - {name: node-api,      newName: registry.example.com/secops-matrix/node-api,      newTag: bootstrap}
+  - {name: python-api,    newName: registry.example.com/secops-matrix/python-api,    newTag: bootstrap}
+  - {name: nginx-proxy,   newName: registry.example.com/secops-matrix/nginx-proxy,   newTag: bootstrap}
+  - {name: db-migrations, newName: registry.example.com/secops-matrix/db-migrations, newTag: bootstrap}
+patches:
+  - target: {kind: Deployment, name: "frontend|node-api|python-api|nginx-proxy"}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 2}
+  - target: {kind: Ingress, name: secops-matrix}
+    patch: |-
+      - {op: replace, path: /spec/rules/0/host, value: staging.secops-matrix.example.com}
+      - {op: replace, path: /spec/tls/0/hosts/0, value: staging.secops-matrix.example.com}

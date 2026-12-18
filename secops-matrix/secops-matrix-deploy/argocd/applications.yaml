@@ -1,0 +1,13 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: {name: secops-matrix, namespace: argocd}
+spec:
+  generators:
+    - list: {elements: [{env: dev, cluster: https://kubernetes.default.svc, auto: "true"}, {env: staging, cluster: https://kubernetes.default.svc, auto: "true"}, {env: prod, cluster: https://kubernetes.default.svc, auto: "false"}]}
+  template:
+    metadata: {name: 'secops-matrix-{{env}}'}
+    spec:
+      project: default
+      source: {repoURL: 'git@github.com:acme/secops-matrix-deploy.git', targetRevision: main, path: 'overlays/{{env}}'}
+      destination: {server: '{{cluster}}', namespace: secops-matrix}
+      syncPolicy: {syncOptions: [CreateNamespace=true]}

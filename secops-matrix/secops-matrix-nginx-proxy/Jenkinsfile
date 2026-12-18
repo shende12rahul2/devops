@@ -1,0 +1,2 @@
+@Library('secops-shared-lib@v1') _
+standardPipeline(name: 'nginx-proxy', type: 'nginx')
