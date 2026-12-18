@@ -31,6 +31,14 @@ Job name expected by default: `secops-matrix-deploy/main` (override with `deploy
 ## Agent image must contain
 docker (with compose v2), git, ssh, gitleaks, semgrep, trivy, syft, cosign.
 
+## Jenkins plugins required
+`workflow-aggregator` (Pipeline), `git`, `ssh-agent`, `credentials-binding`, `timestamper` (the pipeline uses `timestamps()`), and a multibranch job per repo
+(`when { branch 'main' }` only works in multibranch jobs). Found by running this on a real Jenkins: without `timestamper` the pipeline fails to compile.
+
+## Image scan policy
+Trivy runs with `--ignore-unfixed`: the gate blocks on HIGH/CRITICAL findings that have a fix available. Unfixed OS CVEs are not release blockers.
+Fixable OS-package findings mean the base image is stale: rebuild on a fresh base (or `apt-get upgrade` in the Dockerfile).
+
 ## Versioning rules
 Never edit `v1` in place. Fix forward: tag `v1.1`, move `v1` after smoke-testing on one repo via `@Library('secops-shared-lib@v1.1-rc')`.
 

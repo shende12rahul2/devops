@@ -32,11 +32,11 @@ def call(Map cfg = [:]) {
       stage('SAST + SCA') {
         parallel {
           stage('Semgrep (SAST)')  { steps { sh 'semgrep scan --config auto --error --quiet .' } }
-          stage('Deps (SCA)')      { steps { sh 'trivy fs --scanners vuln --severity ${TRIVY_SEV} --exit-code 1 --no-progress .'.replace('${TRIVY_SEV}', c.trivySeverity) } }
+          stage('Deps (SCA)')      { steps { sh 'trivy fs --scanners vuln --ignore-unfixed --severity ${TRIVY_SEV} --exit-code 1 --no-progress .'.replace('${TRIVY_SEV}', c.trivySeverity) } }
         }
       }
       stage('Build image')    { steps { sh "docker build --pull --label git.sha=${env.GIT_COMMIT} -t ${env.IMAGE}:${env.IMAGE_TAG} ." } }
-      stage('Image scan')     { steps { sh "trivy image --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ${env.IMAGE}:${env.IMAGE_TAG}" } }
+      stage('Image scan')     { steps { sh "trivy image --ignore-unfixed --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ${env.IMAGE}:${env.IMAGE_TAG}" } }
       stage('SBOM + push + sign') {
         when { branch 'main' }
         steps { script { publishImage(env.IMAGE, env.IMAGE_TAG) } }
