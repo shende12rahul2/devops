@@ -25,6 +25,7 @@ DB_MIGRATIONS_TAG=A1
 EOT
 printf 'POSTGRES_USER=u\nPOSTGRES_PASSWORD=p\n' > "$T/host/secrets.env"
 mkdir -p "$T/www" && echo ok > "$T/www/healthz"
+export HEALTH_URL="http://127.0.0.1:$PORT/healthz"
 python3 -m http.server "$PORT" --directory "$T/www" >/dev/null 2>&1 & SRV=$!; sleep 1
 pass() { echo "PASS: $*"; }; fail() { echo "FAIL: $*"; exit 1; }
 

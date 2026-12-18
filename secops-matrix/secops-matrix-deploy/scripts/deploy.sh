@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs ON the target host (called over SSH by remote-deploy.sh, or by hand).
-# Layout in $DEPLOY_DIR: docker-compose.yml  release.env  previous.env  secrets.env (you create it once, chmod 600)
-# Steps: pull -> migrate DB -> up -d -> wait for health -> on failure restore previous tags.
+# Layout in $DEPLOY_DIR: docker-compose.yml  release.env  good.env (last release proven healthy)  failed.env  secrets.env (you create it once, chmod 600)
+# Steps: pull -> migrate DB -> up -d -> wait for health. ANY failing step (pull, migrate, up, health) restores the last known-good tags.
 set -euo pipefail
 ENV_NAME=${1:?usage: deploy.sh <env>}
 DIR=${DEPLOY_DIR:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -13,29 +13,49 @@ HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-90}
 
 dc() { docker compose --env-file "$1" --env-file secrets.env "${@:2}"; }
 
-# remember what is running so rollback is one command
-[ -f release.env ] && cp release.env previous.env
+# good.env = last release that passed its health check (written only on success). Rollback always returns to it,
+# so re-deploying a broken release can never poison the rollback target.
 cp "envs/$ENV_NAME.env" release.env
 # shellcheck disable=SC1091
 set -a; . ./release.env; set +a
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:${PUBLIC_PORT}/healthz}
+B=http://127.0.0.1:${PUBLIC_PORT}   # default = every tier, all through the public nginx port (space-separated list allowed)
+HEALTH_URL=${HEALTH_URL:-$B/healthz $B/api/risk/matrix $B/risk-engine/healthz}
 
 echo "== [$ENV_NAME] release: frontend=$FRONTEND_TAG node-api=$NODE_API_TAG python-api=$PYTHON_API_TAG proxy=$NGINX_PROXY_TAG db=$DB_MIGRATIONS_TAG"
-echo "== pull images";            dc release.env pull
-echo "== start database";         dc release.env up -d --wait postgres
-echo "== run migrations (before app rollout)"; dc release.env --profile migrate run --rm db-migrate
-echo "== roll out apps";          dc release.env up -d --remove-orphans
 
-echo "== wait for $HEALTH_URL (max ${HEALTH_TIMEOUT}s)"
-end=$((SECONDS + HEALTH_TIMEOUT))
-until curl -fsS "$HEALTH_URL" >/dev/null 2>&1; do
-  if [ $SECONDS -ge $end ]; then
-    echo "!! health check failed"
-    dc release.env ps || true
-    if [ -f previous.env ]; then echo "!! rolling back to previous release"; "$DIR/scripts/rollback.sh"; fi
-    exit 1
+wait_healthy() {  # $1 = max seconds
+  local end=$((SECONDS + $1))
+  local u
+  for u in $HEALTH_URL; do
+    until curl -fsS "$u" >/dev/null 2>&1; do
+      [ $SECONDS -ge $end ] && { echo "!! unhealthy: $u"; return 1; }
+      sleep 3
+    done
+  done
+}
+
+rollout() {  # NB: set -e is off inside an `if !` call, so every step returns explicitly
+  echo "== pull images";            dc release.env pull || return 1
+  echo "== start database";         dc release.env up -d --wait postgres || return 1
+  echo "== run migrations (before app rollout)"; dc release.env --profile migrate run --rm db-migrate || return 1
+  echo "== roll out apps";          dc release.env up -d --remove-orphans --wait --wait-timeout "$HEALTH_TIMEOUT" || return 1
+  echo "== wait for $HEALTH_URL (max ${HEALTH_TIMEOUT}s)"
+  wait_healthy "$HEALTH_TIMEOUT"
+}
+
+if ! rollout; then
+  echo "!! deploy failed"
+  dc release.env ps || true
+  if [ -f good.env ] && ! cmp -s good.env release.env; then
+    echo "!! rolling back to last known-good release"
+    "$DIR/scripts/rollback.sh" || true
+    if wait_healthy "$HEALTH_TIMEOUT"; then echo "!! rollback complete: known-good release is healthy again"
+    else echo "!! ROLLBACK ALSO UNHEALTHY: manual intervention needed"; fi
+  else
+    echo "!! nothing to roll back to (first deploy, or the last good release is the one that just failed)"
   fi
-  sleep 3
-done
+  exit 1
+fi
+cp release.env good.env
 echo "== healthy"; dc release.env ps
 docker image prune -f >/dev/null 2>&1 || true
