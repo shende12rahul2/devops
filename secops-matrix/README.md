@@ -71,6 +71,17 @@ Key design rules:
 4. **Rollback = `git revert`** in the deploy repo.
 5. **DB changes ship as a PreSync Job**, so the schema is ready before new API pods start. Write migrations backward compatible (expand, then contract).
 
+## Walkthrough video: commit to deployment (`demo/`)
+
+`demo/secops-matrix-dev-to-deploy.mp4` (4m18s, no audio, on-screen subtitles) shows one change travelling the whole path:
+feature branch, code, a commit **blocked** by pre-commit hooks (secret + lint), the fix, a rejected commit message, push, PR checks, merge, the main build bumping the deploy repo, the rendered diff Argo CD would apply, promotion to staging, the prod approval gate, and rollback with `git revert`.
+
+It is a recording of a real run (`demo/run_demo.sh`), not a mock-up. Regenerate it with `demo/make_video.sh`.
+- **Really executed:** git, pre-commit hooks, ruff, pytest, bandit, secrets scan, `kustomize edit/build`, commits and pushes to a local deploy repo.
+- **Not executed (no Docker, Jenkins server or cluster in the sandbox):** image build, Trivy, SBOM, push, cosign, Argo CD sync. `demo/ci_local.sh` mirrors the Jenkins stages and prints each skipped stage as SKIPPED.
+
+Pre-commit hooks live in `secops-matrix-python-api/.pre-commit-config.yaml` (install once: `pip install pre-commit && pre-commit install`). Jenkins re-runs the same checks, so `--no-verify` cannot get past CI.
+
 ## Try it locally (needs Docker)
 
 ```bash

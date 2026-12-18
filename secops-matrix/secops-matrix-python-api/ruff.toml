@@ -1,0 +1,5 @@
+# Pinned so local hooks and Jenkins use identical rules
+line-length = 100
+
+[lint]
+select = ["E", "F"]

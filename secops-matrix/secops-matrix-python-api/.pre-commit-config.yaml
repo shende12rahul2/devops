@@ -1,0 +1,26 @@
+# Install once per clone:  pip install pre-commit && pre-commit install
+# Same checks run again in Jenkins (standardPipeline) so a skipped hook (--no-verify) cannot reach main.
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: local
+    hooks:
+      - id: secrets-scan
+        name: secrets scan
+        entry: python3 scripts/check_secrets.py
+        language: system
+      - id: ruff
+        name: ruff lint
+        entry: ruff check
+        language: system
+        types: [python]
+      - id: unit-tests
+        name: unit tests (pytest)
+        entry: python3 -m pytest -q
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: conventional-commit
+        name: conventional commit message
+        entry: python3 scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]

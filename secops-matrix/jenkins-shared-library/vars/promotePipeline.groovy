@@ -11,7 +11,7 @@ def call(Map cfg = [:]) {
       stage('Guard') { steps { script { if (params.FROM_ENV == params.TO_ENV) error 'FROM and TO must differ' } } }
       stage('Read tag') {
         steps { script {
-          env.TAG = sh(returnStdout: true, script: "cd overlays/${params.FROM_ENV} && kustomize build . | grep -o '/${params.SERVICE}:[^\" ]*' | head -1 | cut -d: -f2").trim()
+          env.TAG = sh(returnStdout: true, script: "cd overlays/${params.FROM_ENV} && kustomize build . | grep -o 'secops-matrix/${params.SERVICE}:[^\" ]*' | head -1 | cut -d: -f2").trim()
           if (!env.TAG) error "No tag found for ${params.SERVICE} in ${params.FROM_ENV}"
           echo "Promoting ${params.SERVICE}:${env.TAG}"
         } }

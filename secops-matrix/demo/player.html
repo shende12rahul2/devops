@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Secops-matrix dev to deploy</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--fg:#d6dde6;--dim:#7d8590;--cy:#56d4dd;--gr:#3fb950;--rd:#ff7b72;--am:#e3b341;--bl:#79c0ff}
+*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;background:var(--bg);color:var(--fg);overflow:hidden;font-family:ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+#top{height:46px;background:var(--panel);border-bottom:1px solid #30363d;display:flex;align-items:center;padding:0 18px;gap:16px;font-size:16px}
+#chap{color:var(--bl);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+#bar{width:260px;height:8px;background:#30363d;border-radius:4px;overflow:hidden}#fill{height:100%;width:0;background:var(--gr);transition:width .6s}
+#term{height:582px;padding:12px 18px;overflow:hidden;font-size:15px;line-height:1.38;white-space:pre-wrap;word-break:break-all}
+#sub{position:absolute;left:0;right:0;bottom:0;height:92px;background:#010409;border-top:2px solid #30363d;padding:12px 28px;font:600 21px/1.35 system-ui,Segoe UI,Arial,sans-serif;color:#f0f6fc;display:flex;align-items:center}
+.l{display:block}.cmd{color:var(--cy)}.pr{color:var(--gr)}.ok{color:var(--gr)}.bad{color:var(--rd)}.warn{color:var(--am)}.add{color:var(--gr)}.del{color:var(--rd)}.stg{color:var(--bl);font-weight:700}.note{color:var(--am)}.cur{display:inline-block;width:9px;height:17px;background:var(--cy);vertical-align:-3px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+#card{position:absolute;inset:0;background:#0d1117f2;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px;z-index:9;font-family:system-ui,Segoe UI,Arial,sans-serif}
+#card h1{font-size:46px;margin:0 0 18px;color:#f0f6fc}#card p{font-size:23px;color:#adbac7;max-width:1020px;line-height:1.5;margin:6px 0}#card .n{color:var(--bl);font:700 22px ui-monospace,monospace;letter-spacing:.12em;margin-bottom:14px}
+.real{color:var(--gr)}.sim{color:var(--am)}
+</style></head><body>
+<div id="top"><div id="chap">Secops-matrix: commit to deployment</div><div id="bar"><div id="fill"></div></div></div>
+<div id="term"></div><div id="sub"></div>
+<div id="card"></div>
+<script id="log" type="text/plain">__LOG__</script>
+<script>
+const T=document.getElementById('term'),S=document.getElementById('sub'),C=document.getElementById('card');
+const lines=document.getElementById('log').textContent.split('\n');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let total=lines.filter(l=>l.startsWith('##CHAPTER')).length;
+function card(html,ms){C.innerHTML=html;C.style.display='flex';return sleep(ms).then(()=>{C.style.display='none'})}
+function cls(t){
+  if(/^\+\+\+ /.test(t))return'stg';
+  if(/^(\+ |> |\+[^+])/.test(t)&&!/^\+\+\+/.test(t))return'add';
+  if(/^(- |< |-[^-])/.test(t)&&!/^---/.test(t)&&!/^- hook id|^- exit code/.test(t))return'del';
+  if(/Failed|FAILED|FAILURE|Bad commit message|possible /.test(t))return'bad';
+  if(/Passed|SUCCESS|passed|All checks passed|no secrets found|no medium|deploy repo updated/.test(t))return'ok';
+  if(/Skipped|SKIPPED|Stashing|WARNING/.test(t))return'warn';
+  if(/^\[Pipeline\] stage/.test(t))return'stg';
+  return''}
+function add(t,c){const d=document.createElement('span');d.className='l '+(c||'');d.textContent=t||' ';T.appendChild(d);T.scrollTop=T.scrollHeight;return d}
+async function typeCmd(t){
+  const d=document.createElement('span');d.className='l cmd';T.appendChild(d);
+  const body=t.slice(2),per=Math.max(4,Math.min(26,1300/Math.max(1,body.length)));
+  const p=document.createElement('span');p.className='pr';p.textContent='$ ';d.appendChild(p);
+  const tx=document.createTextNode('');d.appendChild(tx);const cur=document.createElement('span');cur.className='cur';d.appendChild(cur);
+  for(const ch of body){tx.nodeValue+=ch;T.scrollTop=T.scrollHeight;await sleep(per)}
+  await sleep(450);cur.remove()}
+(async()=>{
+  await card(`<div class="n">REAL RUN, RECORDED</div><h1>Secops-matrix:<br>from commit to deployment</h1>
+   <p>Code &rarr; git commit &rarr; pre-commit hooks &rarr; push &rarr; CI &rarr; merge &rarr; CD &rarr; GitOps deploy &rarr; promote &rarr; rollback</p>
+   <p><span class="real">REAL:</span> git, pre-commit hooks, ruff, pytest, bandit, secrets scan, kustomize, deploy-repo commits.<br>
+   <span class="sim">NOT RUN (no Docker / Jenkins / cluster here):</span> image build, Trivy, cosign, a live Jenkins server, Argo CD sync. Each is labelled where it would happen.</p>`,7000);
+  let n=0,started=false,burst=0;
+  for(let i=0;i<lines.length;i++){
+    const t=lines[i];
+    if(t.startsWith('##CHAPTER ')){
+      started=true;n++;const[num,title]=t.slice(10).split('|');
+      document.getElementById('chap').textContent=`${num}/${total}  ${title}`;
+      document.getElementById('fill').style.width=(n/total*100)+'%';
+      T.innerHTML='';S.textContent='';
+      await card(`<div class="n">STEP ${num} OF ${total}</div><h1>${title}</h1>`,2300);continue}
+    if(!started)continue;
+    if(t.startsWith('##END')){break}
+    if(t.startsWith('##SAY ')){S.textContent=t.slice(6);await sleep(Math.max(2600,t.length*55));continue}
+    if(t.startsWith('##NOTE ')){add('[note] '+t.slice(7),'note');await sleep(1800);continue}
+    if(t.startsWith('$ ')){await typeCmd(t);burst=0;continue}
+    add(t,cls(t));burst++;
+    await sleep(/^\[Pipeline\] stage/.test(t)?500:(/Failed|Passed|Skipped|SUCCESS|FAILURE/.test(t)?330:28));
+    if(lines[i+1]!==undefined&&(lines[i+1].startsWith('$ ')||lines[i+1].startsWith('##')))await sleep(900)
+  }
+  await sleep(1200);
+  await card(`<div class="n">WHAT YOU JUST SAW</div><h1>Every change is a Git commit</h1>
+   <p>Hooks stopped bad code locally &bull; CI re-checked it on the branch &bull; merge to main built the artefact &bull; a bot commit in the <b>deploy repo</b> changed the dev tag &bull; GitOps applied it &bull; promotion and rollback were two more commits.</p>
+   <p class="sim">Production setup still needs: Jenkins + shared library, a registry, cosign keys, Argo CD, and the real secrets.</p>`,8000);
+  window.__done=true;
+})();
+</script></body></html>

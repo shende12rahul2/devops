@@ -2,9 +2,3 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: secops-matrix
 resources: [namespace.yaml, postgres.yaml, db-migrate-job.yaml, python-api.yaml, node-api.yaml, frontend.yaml, nginx-proxy.yaml, networkpolicy.yaml]
-images:
-  - {name: frontend,       newName: registry.example.com/secops-matrix/frontend,       newTag: bootstrap}
-  - {name: node-api,       newName: registry.example.com/secops-matrix/node-api,       newTag: bootstrap}
-  - {name: python-api,     newName: registry.example.com/secops-matrix/python-api,     newTag: bootstrap}
-  - {name: nginx-proxy,    newName: registry.example.com/secops-matrix/nginx-proxy,    newTag: bootstrap}
-  - {name: db-migrations,  newName: registry.example.com/secops-matrix/db-migrations,  newTag: bootstrap}
