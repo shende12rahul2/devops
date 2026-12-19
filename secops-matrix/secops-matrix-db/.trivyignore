@@ -1,0 +1,4 @@
+# Accepted risks - every line needs a reason and an expiry date (exp:). An expired entry fails the build again.
+# netty-handler bundled inside Flyway (lib/netty, couchbase driver). Only the Postgres driver is used by this job,
+# the container runs once and is never exposed. Remove when a Flyway release ships netty >= 4.2.17.
+CVE-2026-75595 exp:2027-03-31

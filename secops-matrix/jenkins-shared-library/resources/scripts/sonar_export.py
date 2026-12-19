@@ -9,6 +9,7 @@ and Community Edition analyses every branch under its own project key, so a plai
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -70,7 +71,11 @@ def main():
             "static_finding": True,
             "dynamic_finding": False,
         })
-    for h in paged("/api/hotspots/search", {"projectKey": KEY, "status": "TO_REVIEW"}, "hotspots"):
+    try:
+        hotspots = list(paged("/api/hotspots/search", {"project": KEY, "status": "TO_REVIEW"}, "hotspots"))
+    except urllib.error.HTTPError:
+        hotspots = list(paged("/api/hotspots/search", {"projectKey": KEY, "status": "TO_REVIEW"}, "hotspots"))
+    for h in hotspots:
         findings.append({
             "title": f"Security hotspot: {h.get('message', '')[:160]}",
             "severity": HOTSPOT.get(h.get("vulnerabilityProbability", ""), "Medium"),

@@ -2,7 +2,8 @@
 # mounted at /run/secrets. Nothing here is clicked together in the UI, so "./lab.sh reset" rebuilds the same Jenkins.
 jenkins:
   systemMessage: "Secops-matrix local lab. Jobs, credentials and settings come from casc.yaml - change them there."
-  numExecutors: 3                     # LAB-ONLY: the controller builds; real setups use agents and 0 executors here
+  numExecutors: 6                     # LAB-ONLY: the controller builds; real setups use agents and 0 executors here.
+                                      # 6, not 3: an app build keeps its executor while it waits for the deploy job
   labelString: "docker"
   securityRealm:
     local:

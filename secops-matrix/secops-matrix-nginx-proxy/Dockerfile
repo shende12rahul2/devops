@@ -1,7 +1,8 @@
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY nginx.conf /etc/nginx/nginx.conf
 USER root
-RUN rm -f /etc/nginx/conf.d/default.conf
+# apk upgrade: base images lag behind Alpine security fixes (the image scan gate blocks fixable HIGH/CRITICAL).
+RUN apk upgrade --no-cache && rm -f /etc/nginx/conf.d/default.conf
 USER nginx
 COPY conf.d/ /etc/nginx/conf.d/
 EXPOSE 8080

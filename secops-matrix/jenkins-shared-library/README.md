@@ -11,7 +11,7 @@ One library, every project. App repos hold a 3-line Jenkinsfile; all logic lives
 @Library('secops-shared-lib@v1') _
 standardPipeline(name: 'node-api', type: 'node')
 ```
-Options: `registry`, `deployRepo`, `deployJob`, `autoDeployEnv`, `testCmd`, `trivySeverity`, `failOnVuln`, `agentLabel`.
+Options: `registry`, `deployRepo`, `deployJob`, `autoDeployEnv`, `testCmd`, `trivySeverity`, `failOnVuln`, `agentLabel` (more below).
 
 ## Steps provided (vars/)
 | Step | Purpose |
@@ -61,11 +61,32 @@ Stage order on Jenkins: pre-commit (optional) -> secrets (gitleaks) -> tests -> 
 (SAST Semgrep, SCA Trivy, SCA OSV-Scanner, licences, Dockerfile/IaC with hadolint + trivy config) -> build ->
 image scan -> (main) SBOM, push, cosign -> bump tag + deploy dev -> (main, if `dastUrl` set) DAST with ZAP baseline.
 
-New options: `preCommit`, `licenseScan`, `failOnLicense`, `iacScan`, `osvScan`, `dastUrl`, `failOnDast`, plus image
-overrides `hadolintImage`, `osvImage`, `zapImage`. `failOnVuln` also gates OSV and the IaC scan.
+Options: `preCommit`, `licenseScan`, `failOnLicense`, `iacScan`, `osvScan`, `failOnOsv` (default false), `dastUrl`,
+`failOnDast`, `sonar`, `failOnSonar`, `sonarProjectKey`, `defectDojo`, `ddProductType`, `ddProduct`, `dockerNetwork`,
+plus pinned image overrides `hadolintImage`, `osvImage`, `sonarImage`, `pythonImage`, `zapImage`.
 
-Status: these stages were added after the lab run and have **not been executed**; the OSV, hadolint and ZAP images
-need registry access from the agents. The Forgejo workflow has not been run against a real Forgejo.
+Installation-wide defaults come from Jenkins global environment variables, so Jenkinsfiles stay 3 lines:
+
+| Variable | Default for | Effect when set |
+|---|---|---|
+| `SECOPS_REGISTRY`, `SECOPS_DEPLOY_REPO`, `SECOPS_DEPLOY_JOB` | `registry`, `deployRepo`, `deployJob` | |
+| `SECOPS_DAST_URL` | `dastUrl` | ZAP baseline runs after the dev deploy |
+| `SONAR_HOST_URL` | `sonar` | SonarQube analysis + quality gate (credential `sonar-token`) |
+| `DEFECTDOJO_URL` | `defectDojo` | every report is uploaded (credential `defectdojo-token`) |
+| `SECOPS_DOCKER_NETWORK` | `dockerNetwork` (default `host`) | network of scanner containers that call those servers |
+
+**Reports and DefectDojo.** Every scanner writes JSON to `reports/` (archived on every build). `post { always }` runs
+`defectDojoUpload`, which re-imports each report (`resources/scripts/defectdojo_upload.py`, standard library only):
+one product per repo, one engagement per branch (`CI <branch>`), one test per scanner, old findings closed
+automatically. A DefectDojo outage never fails a build. SonarQube issues and hotspots are exported with
+`resources/scripts/sonar_export.py` as Generic Findings.
+
+**SCA policy.** Trivy is the blocking dependency gate (fixable HIGH/CRITICAL). OSV-Scanner reports only, because it has no
+severity filter.
+
+Status: every stage up to and including *Build image* has run end to end in the local lab (`../local-lab`), with
+SonarQube and DefectDojo. Push, sign, deploy and ZAP from Jenkins have not yet been run there. The scenarios in
+`../local-lab/FAILURES.md` exercise each gate.
 
 ## Hardening applied (security review)
 
@@ -79,6 +100,8 @@ need registry access from the agents. The Forgejo workflow has not been run agai
 | migrations without backup | `deploy.sh` takes `pg_dump` before every migration | migrations are never rolled back |
 | dependencies updated by hand | `renovate.json` in every repo (needs a Renovate bot on Forgejo) | known-vulnerable versions get a PR automatically |
 
+Forgejo actions are now pinned by commit SHA.
+
 Still recommended, not done here: run Jenkins agents as ephemeral containers without the host Docker socket; keep the
-cosign key in a KMS or use keyless signing; pin Forgejo actions by commit SHA; require signed commits on `main`;
+cosign key in a KMS or use keyless signing; require signed commits on `main`;
 ship backups off the host; add runtime monitoring and alerts.

@@ -30,6 +30,7 @@ def call(Map cfg = [:]) {
     failOnLicense: false,
     iacScan     : true,    // Dockerfile + config misconfiguration (hadolint, trivy config)
     osvScan     : true,    // second SCA opinion from OSV-Scanner
+    failOnOsv   : false,   // OSV has no severity filter (a MODERATE dev-only CVE would block), so it reports; Trivy is the blocking SCA gate
     sonar       : env.SONAR_HOST_URL ? true : false,   // SonarQube analysis + quality gate
     failOnSonar : true,    // a failed quality gate stops the build
     sonarProjectKey: '',   // default: <name>; other branches get <name>--<branch> (Community Edition has no branch analysis)
@@ -82,7 +83,7 @@ def call(Map cfg = [:]) {
       stage('Checkout') {
         steps {
           checkout scm
-          sh 'rm -rf reports && mkdir -p reports'
+          sh 'rm -rf reports .scannerwork .dd_upload.py .sonar_export.py && mkdir -p reports'
           script { currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.IMAGE_TAG}" }
         }
       }
@@ -108,10 +109,11 @@ def call(Map cfg = [:]) {
             steps { script {
               def key = c.sonarProjectKey ?: c.name
               if (env.BRANCH_NAME && env.BRANCH_NAME != 'main') { key = "${key}--${env.BRANCH_NAME.replaceAll('[^A-Za-z0-9_.-]', '_')}" }
-              writeFile file: '.sonar_export.py', text: libraryResource('scripts/sonar_export.py')
+              def helperDir = pwd(tmp: true)   // outside the workspace, so it is never scanned itself
+              writeFile file: "${helperDir}/sonar_export.py", text: libraryResource('scripts/sonar_export.py')
               withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
                 withEnv(["SONAR_PROJECT_KEY=${key}"]) {
-                  // qualitygate.wait makes the scanner exit 1 when the quality gate fails.
+                  // qualitygate.wait makes the scanner exit non-zero (3 in this version) when the quality gate fails.
                   int rc = sh(returnStatus: true, script: """docker run --rm --network ${net} -e SONAR_HOST_URL -e SONAR_TOKEN \\
                       -v "\$PWD":/usr/src -w /usr/src ${c.sonarImage} \\
                       -Dsonar.projectKey=\$SONAR_PROJECT_KEY -Dsonar.projectName=\$SONAR_PROJECT_KEY \\
@@ -119,7 +121,7 @@ def call(Map cfg = [:]) {
                       -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300""")
                   // Issues + hotspots -> reports/sonarqube.json (DefectDojo generic format), whatever the gate said.
                   sh(returnStatus: true, script: """docker run --rm --network ${net} -e SONAR_HOST_URL -e SONAR_TOKEN -e SONAR_PROJECT_KEY \\
-                      -v "\$PWD":/w -w /w ${c.pythonImage} python .sonar_export.py reports/sonarqube.json || echo 'sonar export failed (ignored)'""")
+                      -v "\$PWD":/w -w /w -v "${helperDir}":/helper:ro ${c.pythonImage} python /helper/sonar_export.py reports/sonarqube.json || echo 'sonar export failed (ignored)'""")
                   echo "SonarQube dashboard: ${env.SONAR_HOST_URL}/dashboard?id=${key}"
                   if (rc != 0) {
                     if (c.failOnSonar) { error "GATE FAILED: SonarQube quality gate (exit ${rc}). Open ${env.SONAR_HOST_URL}/dashboard?id=${key}" }
@@ -141,7 +143,7 @@ def call(Map cfg = [:]) {
               // exit 1 = vulnerabilities found, 128 = no lockfile/manifest found (nothing to scan)
               gate('SCA (OSV-Scanner)', """docker run --rm -v "\$PWD":/src ${c.osvImage} scan source -r /src --format json --output /src/reports/osv.json >/dev/null 2>&1
                   rc=\$?; docker run --rm -v "\$PWD":/src ${c.osvImage} scan source -r /src --format table 2>/dev/null | tail -40
-                  [ \$rc -eq 128 ] && rc=0; exit \$rc""", c.failOnVuln)
+                  [ \$rc -eq 128 ] && rc=0; exit \$rc""", c.failOnOsv)
             } }
           }
           stage('Licences') {
@@ -156,7 +158,7 @@ def call(Map cfg = [:]) {
               sh "docker run --rm -i ${c.hadolintImage} hadolint --format json --no-fail - < Dockerfile > reports/hadolint.json || true"
               gate('Dockerfile lint (hadolint)', "docker run --rm -i ${c.hadolintImage} hadolint --failure-threshold error - < Dockerfile", true)
               sh 'trivy config --format json --output reports/trivy-config.json --exit-code 0 --quiet .'
-              gate('IaC misconfiguration (Trivy config)', 'trivy config --severity HIGH,CRITICAL --exit-code 1 --no-progress .', c.failOnVuln)
+              gate('IaC misconfiguration (Trivy config)', 'trivy config --severity HIGH,CRITICAL --exit-code 1 .', c.failOnVuln)
             } }
           }
         }

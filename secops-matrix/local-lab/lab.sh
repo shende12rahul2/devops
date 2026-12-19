@@ -209,10 +209,12 @@ dd_token_for() { curl -fsS -H 'Content-Type: application/json' -d "{\"username\"
 
 setup_dojo() {
   log "DefectDojo: product type, jenkins-ci user + API token"
-  local at uid rid
+  local at uid pt
   at=$(dd_token_for admin "$(sec dd_admin_pass)"); [ -n "$at" ] || die "DefectDojo admin login failed"
   ddapi() { curl -sS -H "Authorization: Token $at" -H 'Content-Type: application/json' "$@"; }
-  ddapi -o /dev/null -d '{"name":"Secops-matrix","description":"One product per repository, one engagement per branch"}' "$DD/api/v2/product_types/"
+  pt=$(ddapi "$DD/api/v2/product_types/?name=Secops-matrix" | json_num id)
+  [ -n "$pt" ] || pt=$(ddapi -d '{"name":"Secops-matrix","description":"One product per repository, one engagement per branch"}' "$DD/api/v2/product_types/" | json_num id)
+  [ -n "$pt" ] || die "could not create the DefectDojo product type"
   ok "product type Secops-matrix"
   uid=$(ddapi "$DD/api/v2/users/?username=jenkins-ci" | json_num id)
   if [ -z "$uid" ]; then
@@ -220,13 +222,14 @@ setup_dojo() {
       "$DD/api/v2/users/" | json_num id)
   fi
   [ -n "$uid" ] || die "could not create the DefectDojo jenkins-ci user"
-  rid=$(ddapi "$DD/api/v2/roles/?name=Maintainer" | json_num id)
-  ddapi -o /dev/null -d "{\"user\":$uid,\"role\":$rid}" "$DD/api/v2/global_roles/"
+  # Open-source DefectDojo 3.x authorises through "authorized users" of a product type (the Reader/Writer/...
+  # roles moved to the commercial edition). jenkins-ci gets exactly one product type - not staff, not superuser.
+  ddapi -o /dev/null -X PATCH -d "{\"authorized_users\":[$uid]}" "$DD/api/v2/product_types/$pt/"
   if [ ! -s "$S/dd_token" ]; then
     dd_token_for jenkins-ci "$(sec dd_ci_pass)" | tr -d '\n' > "$S/dd_token"
     [ -s "$S/dd_token" ] || die "could not get the DefectDojo token for jenkins-ci"
   fi
-  ok "user jenkins-ci (global role Maintainer: may create products and import scans) and its API token"
+  ok "user jenkins-ci (authorised on product type Secops-matrix only: creates one product per repo, imports scans) and its API token"
 }
 
 # ------------------------------------------------------------------ dev-server
@@ -346,9 +349,9 @@ cmd_scenario() {
   lint        python-api  an unused import                  -> Test FAILS at "ruff check"
   sast        python-api  shell=True with user input, eval  -> SAST (Semgrep) FAILS
   sonar       python-api  a bug SonarQube detects           -> SAST (SonarQube) quality gate FAILS
-  vuln-dep    python-api  PyYAML 5.3 (critical CVE)          -> SCA (Trivy) + SCA (OSV) FAIL
+  vuln-dep    python-api  PyYAML 5.3 (critical CVE)          -> SCA (Trivy) FAILS (OSV reports it)
   dockerfile  node-api    relative WORKDIR                  -> IaC + Dockerfile (hadolint) FAILS
-  image-vuln  python-api  very old base image               -> Image scan (Trivy) FAILS after the build
+  image-vuln  python-api  a 2023 base image                 -> Image scan (Trivy) FAILS after the build
   precommit   node-api    bad commit message + conflict mark -> Forgejo pre-merge check FAILS, PR cannot merge
   health      python-api  /healthz returns 500 (opens a PR)  -> after merge: dev deploy health check FAILS, auto-rollback
   unsigned    deploy repo an unsigned image tag on dev        -> deploy refuses it (cosign verify), nothing changes
@@ -402,7 +405,7 @@ PY
       scenario_push "build: use an app subfolder" ;;
     image-vuln)
       scenario_branch secops-matrix-python-api image-vuln
-      sed -e 's#^FROM .*#FROM python:3.8-slim-buster#' Dockerfile > Dockerfile.new && mv Dockerfile.new Dockerfile
+      sed -e 's#^FROM .*#FROM python:3.12.0-slim#' Dockerfile > Dockerfile.new && mv Dockerfile.new Dockerfile
       scenario_push "build: pin the old base image" ;;
     precommit)
       scenario_branch secops-matrix-node-api precommit
