@@ -1,0 +1,10 @@
+<section id="reuse">
+<h2>A new project gets the whole pipeline in two lines</h2>
+<div class="body">
+<div class="row">
+<div class="code" style="flex:1.2;"><p class="dim">// Jenkinsfile in any new repo</p><p><span class="hi">@Library</span>('secops-shared-lib@v1') _</p><p><span class="hi">standardPipeline</span>(name: 'billing-api',</p><p>                 type: 'node')</p></div>
+<div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:16px;"><div class="tile" style="display:flex;align-items:center;gap:16px;padding:14px 20px;"><div class="lg" style="width:72px;height:72px;"><img src="/_blob/14b82c44f8b2cdf3083a77ed7fd84c0b" alt="Python logo" style="width:40px;height:40px;"></div><h3 style="margin:0;">python</h3></div><div class="tile" style="display:flex;align-items:center;gap:16px;padding:14px 20px;"><div class="lg" style="width:72px;height:72px;"><img src="/_blob/6773777a4b97777644725b04979eb742" alt="Node.js logo" style="width:40px;height:40px;"></div><h3 style="margin:0;">node</h3></div><div class="tile" style="display:flex;align-items:center;gap:16px;padding:14px 20px;"><div class="lg" style="width:72px;height:72px;"><img src="/_blob/0f239b3320064d415c0433f0527614af" alt="React logo" style="width:40px;height:40px;"></div><h3 style="margin:0;">react</h3></div><div class="tile" style="display:flex;align-items:center;gap:16px;padding:14px 20px;"><div class="lg" style="width:72px;height:72px;"><img src="/_blob/088cf9a20f730af24c70e41a2c3fb87a" alt="PostgreSQL logo" style="width:40px;height:40px;"></div><h3 style="margin:0;">db</h3></div></div></div>
+<div class="row mt" style="margin-top:30px;"><div class="card" style="border-top-color:#0B7A6F;"><h3>Pin a tag</h3><p>@v1 so a library change cannot break all projects at once</p></div><div class="card" style="border-top-color:#0B7A6F;"><h3>Same stages</h3><p>security checks are not optional per team</p></div><div class="card" style="border-top-color:#0B7A6F;"><h3>Options</h3><p>failOnVuln, blockCritical, preCommit, dastUrl</p></div></div>
+</div>
+<aside>type picks the test command; everything else is shared.</aside>
+</section>

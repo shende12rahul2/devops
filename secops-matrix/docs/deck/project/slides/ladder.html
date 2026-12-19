@@ -1,0 +1,13 @@
+<section id="ladder">
+<h2>Dev is automatic; staging and prod are deliberate</h2>
+<div class="body">
+<div style="display:flex;gap:24px;align-items:flex-end;height:500px;">
+<div style="width:396px;height:290px;background:#1C64C4;border-radius:18px 18px 0 0;padding:22px 26px;box-sizing:border-box;color:#fff;"><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:700;margin-bottom:10px;">main</div><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Merge to main starts CI</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Image built once, tagged</p></div>
+<div style="width:396px;height:370px;background:#177A43;border-radius:18px 18px 0 0;padding:22px 26px;box-sizing:border-box;color:#fff;"><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:700;margin-bottom:10px;">dev</div><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Automatic after CI</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Smoke and health checks</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Port 8081</p></div>
+<div style="width:396px;height:450px;background:#9A6200;border-radius:18px 18px 0 0;padding:22px 26px;box-sizing:border-box;color:#fff;"><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:700;margin-bottom:10px;">staging</div><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Promote job, by hand</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Copies the dev tags</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Port 8082</p></div>
+<div style="width:396px;height:500px;background:#B42318;border-radius:18px 18px 0 0;padding:22px 26px;box-sizing:border-box;color:#fff;"><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:700;margin-bottom:10px;">prod</div><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Promote job plus approval from release-managers</p><p style="font-size:26px;line-height:1.3;margin:0 0 8px;color:#FFFFFF;">Not deployed in the lab</p></div>
+</div>
+<div class="note" style="margin-top:20px;"><b>Same bytes all the way up:</b> promotion copies image tags between env files. Prod runs exactly what staging tested.</div>
+</div>
+<aside>The prod gate is designed but was not exercised in the lab.</aside>
+</section>

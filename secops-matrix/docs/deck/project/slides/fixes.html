@@ -1,0 +1,10 @@
+<section id="fixes">
+<h2>Real runs found the bugs; the review fixed the habits</h2>
+<div class="body">
+<div class="row" style="align-items:stretch;">
+<div class="card" style="border-top-color:#B42318;"><div class="tag" style="color:#B42318;">FOUND BY THE LAB RUN</div><p style="margin:0 0 18px;font-size:28px;">nginx default config shadowed ours</p><p style="margin:0 0 18px;font-size:28px;">health check passed with an API down</p><p style="margin:0 0 18px;font-size:28px;">rollback missed most failures</p><p style="margin:0 0 18px;font-size:28px;">rollback re-applied the failed tag</p><p style="margin:0 0 18px;font-size:28px;">tests could not import the app</p><p style="margin:0 0 18px;font-size:28px;">FastAPI pulled in 3 HIGH CVEs</p></div>
+<div class="card" style="border-top-color:#0B7A6F;"><div class="tag" style="color:#0B7A6F;">FIXED IN THIS REVIEW</div><p style="margin:0 0 18px;font-size:28px;">no backup before migrations</p><p style="margin:0 0 18px;font-size:28px;">any registry image could be deployed</p><p style="margin:0 0 18px;font-size:28px;">report-only let CRITICAL findings ship</p><p style="margin:0 0 18px;font-size:28px;">floating tool versions</p><p style="margin:0 0 18px;font-size:28px;">Semgrep auto config sending metrics</p><p style="margin:0 0 18px;font-size:28px;">dependencies bumped by hand</p></div>
+</div>
+</div>
+<aside>Every item on both lists is fixed in the repos. The lab fixes ran end to end; the review fixes pass the deploy stub test and compile, but the new Jenkins stages have not run yet.</aside>
+</section>

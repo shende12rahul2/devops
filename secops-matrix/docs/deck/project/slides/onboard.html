@@ -1,0 +1,11 @@
+<section id="onboard">
+<h2>A new project is six steps</h2>
+<div class="body">
+<div style="display:flex;flex-wrap:wrap;gap:28px;">
+<div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">1</div><h3 style="margin:0;">Create the repo</h3></div><p>Dockerfile and tests</p></div><div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">2</div><h3 style="margin:0;">Add the CI files</h3></div><p>Jenkinsfile at @v1, Forgejo workflow, hooks, renovate.json</p></div><div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">3</div><h3 style="margin:0;">Add the Jenkins job</h3></div><p>one multibranch entry in the config</p></div>
+<div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">4</div><h3 style="margin:0;">Add to deploy repo</h3></div><p>a *_TAG line and a compose service</p></div><div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">5</div><h3 style="margin:0;">Protect main</h3></div><p>PR, review, required checks</p></div><div class="tile" style="width:536px;height:190px;"><div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;"><div class="badge" style="background:#0B7A6F;">6</div><h3 style="margin:0;">Merge to main</h3></div><p>watch it reach dev</p></div>
+</div>
+<div class="note mt" style="margin-top:28px;"><b>Needed once, before the first project:</b> Jenkins with the library registered, a server with Docker and a deploy user, a registry with TLS, Forgejo with a runner, a Mattermost webhook.</div>
+</div>
+<aside>Jenkins config is code (JCasC), so a new project is a reviewed pull request rather than clicks in a UI.</aside>
+</section>

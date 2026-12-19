@@ -1,0 +1,15 @@
+<section id="decisions">
+<h2>Four choices, and what each one costs</h2>
+<div class="body"><div class="row" style="align-items:stretch;">
+<div class="card" style="display:flex;flex-direction:column;gap:14px;flex:1.25;"><div class="lg" style="width:88px;height:88px;"><img src="/_blob/5a66a80ab9d21e7a0412ed0e01c07450" alt="Docker logo" style="width:56px;height:56px;"></div><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:700;line-height:1.1;">Docker Compose, not Argo CD or Kubernetes</div><p style="font-size:30px;color:#1E2A3A;"><b style="color:#177A43;">Gain</b> simple to run, debug and fix by hand on one host</p><p style="font-size:30px;color:#1E2A3A;"><b style="color:#B42318;">Cost</b> no failover or autoscaling; revisit when you need either</p></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;">
+<div class="card" style="display:flex;flex-direction:column;gap:14px;"><div class="lg" style="width:64px;height:64px;"><img src="/_blob/cbeb57c8a9328ea3bbca512b69b5fb50" alt="Git logo" style="width:32px;height:32px;"></div><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:30px;font-weight:700;line-height:1.1;">Separate deploy repo</div><p style="font-size:24px;color:#1E2A3A;"><b style="color:#177A43;">Gain</b> one audited record of what runs where</p><p style="font-size:24px;color:#1E2A3A;"><b style="color:#B42318;">Cost</b> one more repo and a tag-bump step</p></div>
+<div class="card" style="display:flex;flex-direction:column;gap:14px;"><div class="lg" style="width:64px;height:64px;"><img src="/_blob/bfdd3c619e6de82a88d987ec9db55de0" alt="Shield logo" style="width:32px;height:32px;"></div><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:30px;font-weight:700;line-height:1.1;">CRITICAL findings block</div><p style="font-size:24px;color:#1E2A3A;"><b style="color:#177A43;">Gain</b> HIGH is report-only, so old images do not stop work</p><p style="font-size:24px;color:#1E2A3A;"><b style="color:#B42318;">Cost</b> each exception needs an owner and expiry</p></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;">
+<div class="card" style="display:flex;flex-direction:column;gap:14px;"><div class="lg" style="width:64px;height:64px;"><img src="/_blob/1ef27e33274924881b490f6b9665bfd8" alt="Forgejo logo" style="width:32px;height:32px;"></div><div style="font-family:'Space Grotesk',Arial,sans-serif;font-size:30px;font-weight:700;line-height:1.1;">Trunk-based branching</div><p style="font-size:24px;color:#1E2A3A;"><b style="color:#177A43;">Gain</b> small changes and fast feedback</p><p style="font-size:24px;color:#1E2A3A;"><b style="color:#B42318;">Cost</b> needs strong CI and a protected main</p></div>
+<div class="card" style="background:#E4F2EF;border-color:#BFE0D9;"><p style="font-size:26px;color:#14323A;">Every choice is reversible. The shared library keeps the pipeline the same if the deploy target changes.</p></div>
+</div></div>
+</div>
+<aside>Compose is the biggest bet; everything else follows common practice. Revisit Compose if uptime targets need failover.</aside>
+</section>

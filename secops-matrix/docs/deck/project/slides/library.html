@@ -1,0 +1,17 @@
+<section id="library">
+<h2>Two lines pull in the whole pipeline, pinned to v1</h2>
+<div class="body">
+<p style="font-size:26px;font-weight:600;color:#4A5568;margin-bottom:10px;">IN EVERY APP REPO</p><div style="display:flex;align-items:center;margin-bottom:28px;">
+<div class="code" style="width:600px;flex:none;padding:20px 24px;"><p><span class="hi">@Library</span>('secops-shared-lib@v1') _</p><p>standardPipeline(name: 'node-api',</p><p>  type: 'node')</p></div>
+<div style="width:90px;flex:none;text-align:center;"><p style="font-size:24px;font-weight:700;color:#C2410C;">@v1</p><div class="fa" style="margin:4px 0 0;min-width:0;"></div></div>
+<div class="bar" style="background:#C2410C;width:330px;flex:none;text-align:center;font-size:30px;padding:26px 10px;">standardPipeline</div>
+<div class="fa" style="flex:none;width:50px;margin:0;"></div>
+<div style="flex:1;"><span class="tool">langTest</span><span class="tool">publishImage</span><span class="tool">bumpTag</span><span class="tool">releaseNotes</span><span class="tool">notifyMattermost</span></div></div><p style="font-size:26px;font-weight:600;color:#4A5568;margin-bottom:10px;">IN THE DEPLOY REPO</p><div style="display:flex;align-items:center;margin-bottom:28px;">
+<div class="code" style="width:600px;flex:none;padding:20px 24px;"><p><span class="hi">@Library</span>('secops-shared-lib@v1') _</p><p>deployPipeline()</p></div>
+<div style="width:90px;flex:none;text-align:center;"><p style="font-size:24px;font-weight:700;color:#C2410C;">@v1</p><div class="fa" style="margin:4px 0 0;min-width:0;"></div></div>
+<div class="bar" style="background:#C2410C;width:330px;flex:none;text-align:center;font-size:30px;padding:26px 10px;">deployPipeline</div>
+<div class="fa" style="flex:none;width:50px;margin:0;"></div>
+<div style="flex:1;"><span class="tool">deployCompose</span><span class="tool">notifyMattermost</span></div></div><div class="note"><b>Set up once:</b> Jenkins Global Pipeline Libraries, name secops-shared-lib, default v1. Never edit v1 in place: test as @v1.1-rc, then move the tag.</div>
+</div>
+<aside>Each file in vars/ becomes a global step named after the file. Pinning @v1 means a library change reaches a repo only when the tag moves.</aside>
+</section>

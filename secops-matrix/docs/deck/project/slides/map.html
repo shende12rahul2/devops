@@ -1,0 +1,14 @@
+<section id="map">
+<h2>Seven steps from laptop to production</h2>
+<div class="body">
+<div class="flow">
+<div class="fs"><div class="badge" style="background:#5B4BDB;">1</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/cbeb57c8a9328ea3bbca512b69b5fb50" alt="Git logo" style="width:64px;height:64px;"></div><h3>Laptop</h3><p>branch, code, hooks</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#C2410C;">2</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/1ef27e33274924881b490f6b9665bfd8" alt="Forgejo logo" style="width:64px;height:64px;"></div><h3>Forgejo</h3><p>PR, gate, merge</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#1C64C4;">3</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/3c428ba443ff23393aa8c1963ec58f97" alt="Jenkins logo" style="width:64px;height:64px;"></div><h3>CI</h3><p>scan, test, build</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#0B7A6F;">4</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/898a3d368832dd2b6a60f30eb30a6390" alt="Container registry logo" style="width:64px;height:64px;"></div><h3>Registry</h3><p>image, SBOM, sign</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#475569;">5</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/cbeb57c8a9328ea3bbca512b69b5fb50" alt="Git logo" style="width:64px;height:64px;"></div><h3>Deploy repo</h3><p>new tag committed</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#A21CAF;">6</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/a2df368f2942192cd4ec2ec63a15f518" alt="Linux server logo" style="width:64px;height:64px;"></div><h3>Server</h3><p>verify, migrate, check</p></div><div class="fa"></div><div class="fs"><div class="badge" style="background:#0E7490;">7</div><div class="lg" style="width:96px;height:96px;"><img src="/_blob/fd7cd0fc3dff11f5a0265356eca3c949" alt="Mattermost logo" style="width:64px;height:64px;"></div><h3>Notify</h3><p>release note posted</p></div>
+</div>
+<div class="row mt" style="margin-top:36px;">
+<div class="bar" style="background:#5B4BDB;width:440px;">You<span class="bar sub" style="padding:0;">steps 1 and 2</span></div>
+<div class="bar" style="background:#177A43;flex:1;">Automatic on every merge to main: lands on dev<span class="bar sub" style="padding:0;">steps 3 to 7, no clicks</span></div>
+</div>
+<div class="bar mt" style="background:#9A6200;margin-top:20px;">Then by hand: promote to staging, then to prod with approval<span class="bar sub" style="padding:0;">the same tested image tags move forward, nothing is rebuilt</span></div>
+</div>
+<aside>Read left to right. Steps 3 to 7 are fully automatic for dev. Staging and prod are deliberate. Colours stay the same on every later slide: green always means dev.</aside>
+</section>
