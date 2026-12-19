@@ -1,0 +1,22 @@
+# Install once per clone:  pip install pre-commit && pre-commit install
+# Same hooks run on Forgejo Actions for every PR (.forgejo/workflows/pre-merge.yml); Jenkins does the heavy CI.
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-added-large-files
+  - repo: local
+    hooks:
+      - id: secrets-scan
+        name: secrets scan
+        entry: python3 scripts/check_secrets.py
+        language: system
+      - id: conventional-commit
+        name: conventional commit message
+        entry: python3 scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]
