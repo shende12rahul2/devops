@@ -1,0 +1,76 @@
+# Jenkins Configuration as Code for the lab. ${name} values are files in local-lab/secrets/ (created by lab.sh),
+# mounted at /run/secrets. Nothing here is clicked together in the UI, so "./lab.sh reset" rebuilds the same Jenkins.
+jenkins:
+  systemMessage: "Secops-matrix local lab. Jobs, credentials and settings come from casc.yaml - change them there."
+  numExecutors: 3                     # LAB-ONLY: the controller builds; real setups use agents and 0 executors here
+  labelString: "docker"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${jenkins_admin_pass}"
+  authorizationStrategy: loggedInUsersCanDoAnything
+  globalNodeProperties:
+    - envVars:
+        env:                          # read by standardPipeline / deployPipeline (see the shared library README)
+          - {key: SECOPS_REGISTRY,    value: "registry:5000/secops-matrix"}
+          - {key: SECOPS_DEPLOY_REPO, value: "ssh://git@forgejo:22/secops/secops-matrix-deploy.git"}
+          - {key: SECOPS_DEPLOY_JOB,  value: "secops-matrix-deploy"}
+          - {key: SECOPS_DAST_URL,    value: "http://dev-server:8081"}
+          - {key: SONAR_HOST_URL,     value: "http://sonarqube:9000"}
+          - {key: DEFECTDOJO_URL,     value: "http://defectdojo:8080"}
+unclassified:
+  location:
+    url: http://localhost:8080/
+  globalLibraries:
+    libraries:
+      - name: secops-shared-lib
+        defaultVersion: v1
+        implicit: false
+        allowVersionOverride: true
+        retriever:
+          modernSCM:
+            scm:
+              git:
+                remote: http://forgejo:3000/secops/jenkins-shared-library.git
+                credentialsId: forgejo-http
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword: {scope: GLOBAL, id: forgejo-http, username: jenkins-ci, password: "${forgejo_ci_token}", description: "Forgejo read token (checkout)"}
+          - basicSSHUserPrivateKey: {scope: GLOBAL, id: deploy-repo-ssh, username: git, description: "Forgejo deploy key with write access to secops-matrix-deploy", privateKeySource: {directEntry: {privateKey: "${deploy_repo_key}"}}}
+          - basicSSHUserPrivateKey: {scope: GLOBAL, id: deploy-ssh, username: deploy, description: "SSH key of the deploy user on dev-server", privateKeySource: {directEntry: {privateKey: "${deploy_key}"}}}
+          - usernamePassword: {scope: GLOBAL, id: registry-creds, username: lab, password: lab, description: "LAB-ONLY: the lab registry has no auth"}
+          - file: {scope: GLOBAL, id: cosign-key, fileName: cosign.key, secretBytes: "${cosign_key_b64}"}
+          - string: {scope: GLOBAL, id: cosign-password, secret: "${cosign_pass}"}
+          - string: {scope: GLOBAL, id: sonar-token, secret: "${sonar_token}", description: "SonarQube token of user jenkins-ci"}
+          - string: {scope: GLOBAL, id: defectdojo-token, secret: "${dd_token}", description: "DefectDojo API token of user jenkins-ci"}
+          - string: {scope: GLOBAL, id: mattermost-webhook, secret: "http://chat:8065/hooks/lab"}
+jobs:
+  - script: >
+      ['secops-matrix-python-api', 'secops-matrix-node-api', 'secops-matrix-frontend', 'secops-matrix-nginx-proxy', 'secops-matrix-db'].each { n ->
+        multibranchPipelineJob(n) {
+          displayName(n)
+          description('Builds every branch. Forgejo push webhook -> /git/notifyCommit -> branch scan -> build. Fallback: scan every 5 minutes.')
+          branchSources { branchSource { source { git {
+            id(n); remote('http://forgejo:3000/secops/' + n + '.git'); credentialsId('forgejo-http')
+            traits { gitBranchDiscovery() }
+          } } } }
+          triggers { periodicFolderTrigger { interval('5m') } }
+          orphanedItemStrategy { discardOldItems { numToKeep(10) } }
+        }
+      }
+  - script: >
+      pipelineJob('secops-matrix-deploy') {
+        description('The only job that deploys. App pipelines trigger it for dev; people run it for promote and rollback.')
+        parameters {
+          choiceParam('ACTION', ['deploy', 'promote', 'rollback'], 'What to do')
+          choiceParam('ENV', ['dev', 'staging', 'prod'], 'Target environment')
+        }
+        definition { cpsScm {
+          scm { git { remote { url('http://forgejo:3000/secops/secops-matrix-deploy.git'); credentials('forgejo-http') }; branch('*/main') } }
+          scriptPath('Jenkinsfile'); lightweight(true)
+        } }
+      }

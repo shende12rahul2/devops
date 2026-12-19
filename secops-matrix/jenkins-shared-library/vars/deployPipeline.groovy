@@ -3,6 +3,8 @@
 //   promote  - copy the tags of the previous env (dev->staging, staging->prod), commit, then deploy. Prod asks for approval.
 //   rollback - re-apply the previous release on the host
 def call(Map cfg = [:]) {
+  // Where promote pushes the edited env file. The checkout remote may be read-only HTTP, so push to the SSH URL.
+  def pushTo = cfg.deployRepo ?: env.SECOPS_DEPLOY_REPO ?: 'origin'
   pipeline {
     agent { label cfg.agentLabel ?: 'docker' }
     options { timestamps(); disableConcurrentBuilds(); timeout(time: 30, unit: 'MINUTES') }
@@ -17,9 +19,17 @@ def call(Map cfg = [:]) {
           set -e
           test -f envs/${ENV}.env
           grep -q "^DEPLOY_HOST=" envs/${ENV}.env
-          ! grep -q "=bootstrap$" envs/${ENV}.env || echo "WARNING: ${ENV} still has bootstrap tags"
           docker compose --env-file envs/${ENV}.env config -q 2>/dev/null || echo "compose config check skipped/failed (secrets.env lives on the server)"
-        ''' }
+        '''
+        script {
+          // First rollout: until every component has been built once, some tags are still "bootstrap" and there is
+          // nothing to pull. Skip the deploy (green, with a note) instead of failing every app build.
+          env.BOOTSTRAP_LEFT = sh(returnStdout: true, script: "sed -n 's/^\\([A-Z_]*\\)_TAG=bootstrap\$/\\1/p' envs/${params.ENV}.env | tr '\\n' ' '").trim()
+          if (env.BOOTSTRAP_LEFT && params.ACTION == 'deploy') {
+            echo "Deploy to ${params.ENV} skipped: never built yet -> ${env.BOOTSTRAP_LEFT}. The deploy runs once every component has a tag."
+            currentBuild.description = "skipped: waiting for first build of ${env.BOOTSTRAP_LEFT}"
+          }
+        } }
       }
       stage('Promote tags') {
         when { expression { params.ACTION == 'promote' } }
@@ -37,12 +47,12 @@ def call(Map cfg = [:]) {
             done
             git config user.name jenkins-ci && git config user.email jenkins@example.com
             git add -A && git diff --cached --quiet || git commit -m "promote: ${from} -> ${params.ENV} (build ${env.BUILD_NUMBER})"
-            git push origin HEAD:main
+            git pull --rebase ${pushTo} main && git push ${pushTo} HEAD:main
           """ }
         } }
       }
       stage('Deploy') {
-        when { expression { params.ACTION in ['deploy', 'promote'] } }
+        when { expression { params.ACTION in ['deploy', 'promote'] && !(params.ACTION == 'deploy' && env.BOOTSTRAP_LEFT) } }
         steps { script { deployCompose(params.ENV, 'deploy') } }
       }
       stage('Rollback') {
@@ -57,6 +67,7 @@ def call(Map cfg = [:]) {
       success {
         echo "${params.ACTION} ${params.ENV}: OK"
         script {
+          if (params.ACTION == 'deploy' && env.BOOTSTRAP_LEFT) { return }
           def tags = sh(returnStdout: true, script: "grep -E '^[A-Z_]+_TAG=' envs/${params.ENV}.env | sed 's/^/- /'").trim()
           notifyMattermost(title: ":white_check_mark: ${params.ACTION} to ${params.ENV} succeeded", text: "**Release now running on ${params.ENV}**\n${tags}\n\n[Build #${env.BUILD_NUMBER}](${env.BUILD_URL})", color: '#2EC4B6')
         }

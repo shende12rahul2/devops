@@ -1,0 +1,2 @@
+#!/bin/sh
+LAB_TOOL_ARGS="--user 0" exec lab-tool zricethezav/gitleaks:v8.30.1 "$@"

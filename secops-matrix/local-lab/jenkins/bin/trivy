@@ -1,0 +1,2 @@
+#!/bin/sh
+LAB_TOOL_ARGS="-v trivy-cache:/root/.cache/trivy -e TRIVY_INSECURE=true" exec lab-tool aquasec/trivy:0.77.0 "$@"

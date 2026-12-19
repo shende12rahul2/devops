@@ -1,0 +1,17 @@
+# Forgejo runner config (lab). Label "docker" is what .forgejo/workflows/pre-merge.yml asks for (runs-on: docker).
+log:
+  level: info
+runner:
+  file: /data/.runner
+  capacity: 2
+  timeout: 30m
+  labels:
+    - "docker:docker://node:20-bookworm"
+cache:
+  enabled: false
+container:
+  # host = the job container shares the build engine's network, where "localhost:3000" is forwarded to Forgejo
+  # (see the forgejo-port service). Forgejo tells jobs to clone from its ROOT_URL, http://localhost:3000.
+  network: host
+  privileged: false
+  docker_host: "-"

@@ -1,0 +1,2 @@
+#!/bin/sh
+LAB_TOOL_ARGS="-e SYFT_REGISTRY_INSECURE_USE_HTTP=true" exec lab-tool anchore/syft:v1.58.0 "$@"

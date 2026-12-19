@@ -1,0 +1,215 @@
+# Secops-matrix local lab: the whole flow on one laptop.
+# Start it with ./lab.sh up (never "docker compose up" directly: lab.sh creates the secrets and seeds Forgejo first).
+#
+#   laptop git push -> Forgejo (+ Actions runner: pre-merge checks) -> webhook -> Jenkins
+#   Jenkins builds inside "docker" (a separate Docker engine) -> registry -> SSH deploy to "dev-server"
+#   scanners report to SonarQube and DefectDojo; release notes go to the chat catcher (Mattermost stand-in)
+#
+# Lab shortcuts that a real setup must not copy are marked LAB-ONLY.
+name: secops-lab
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # ---------------------------------------------------------------- source control
+  forgejo:
+    <<: *restart
+    image: code.forgejo.org/forgejo/forgejo:14
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__server__ROOT_URL: http://localhost:3000/
+      FORGEJO__server__SSH_DOMAIN: forgejo
+      FORGEJO__server__SSH_PORT: "22"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__webhook__ALLOWED_HOST_LIST: jenkins          # webhooks may only call Jenkins
+      FORGEJO__actions__ENABLED: "true"
+      FORGEJO__repository__DEFAULT_PRIVATE: private
+    volumes: [forgejo-data:/data]
+    ports: ["3000:3000", "2222:22"]
+    healthcheck: {test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"], interval: 10s, retries: 30}
+
+  forgejo-runner:                     # runs .forgejo/workflows/pre-merge.yml on every pull request
+    <<: *restart
+    image: code.forgejo.org/forgejo/runner:11
+    user: "0:0"
+    command: ["/bin/sh", "/lab/runner-start.sh"]
+    environment:
+      DOCKER_HOST: tcp://docker:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+    volumes:
+      - runner-data:/data
+      - docker-certs:/certs/client:ro
+      - ./runner:/lab:ro
+      - ./secrets:/run/secrets:ro
+    depends_on: {forgejo: {condition: service_healthy}, docker: {condition: service_started}}
+    profiles: ["full"]                # lab.sh starts it after Forgejo is seeded
+
+  forgejo-port:                       # LAB-ONLY: inside the build engine, localhost:3000 forwards to Forgejo,
+    <<: *restart                      # so Actions jobs can clone from ROOT_URL (http://localhost:3000)
+    image: alpine/socat:1.8.0.3
+    network_mode: "service:docker"
+    command: ["TCP-LISTEN:3000,fork,reuseaddr", "TCP:forgejo:3000"]
+    depends_on: [docker]
+    profiles: ["full"]
+
+  # ---------------------------------------------------------------- CI
+  jenkins:
+    <<: *restart
+    build: ./jenkins
+    image: secops-lab/jenkins:local
+    user: root                        # LAB-ONLY: builds run on the controller; real setups use separate agents
+    environment:
+      DOCKER_HOST: tcp://docker:2376  # builds use the separate "docker" engine, not your laptop's Docker
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+      CASC_JENKINS_CONFIG: /var/jenkins_casc/casc.yaml
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.plugins.git.GitStatus.NOTIFY_COMMIT_ACCESS_CONTROL=disabled
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - docker-certs:/certs/client:ro
+      - ./jenkins/casc.yaml:/var/jenkins_casc/casc.yaml:ro
+      - ./secrets:/run/secrets:ro     # JCasC reads ${name} from /run/secrets/<name>
+    ports: ["8080:8080"]
+    depends_on: [docker, registry]
+    profiles: ["full"]
+
+  docker:                             # build engine for Jenkins (and the Forgejo runner)
+    <<: *restart
+    image: docker:27-dind
+    privileged: true                  # LAB-ONLY: Docker-in-Docker needs it
+    command: ["--insecure-registry", "registry:5000"]
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - docker-certs:/certs/client
+      - jenkins-home:/var/jenkins_home   # same path as in Jenkins, so "docker run -v $PWD:..." works
+      - docker-data:/var/lib/docker
+
+  registry:
+    <<: *restart
+    image: registry:2
+    volumes: [registry-data:/var/lib/registry]
+    ports: ["5000:5000"]
+
+  # ---------------------------------------------------------------- the "server" dev/staging/prod deploy to
+  dev-server:
+    <<: *restart
+    build: ./dev-server
+    image: secops-lab/dev-server:local
+    hostname: dev-server
+    privileged: true                  # LAB-ONLY: it runs its own Docker engine, like a real VM would
+    volumes:
+      - dev-server-docker:/var/lib/docker
+      - dev-server-opt:/opt/secops-matrix
+      - ./secrets/deploy_key.pub:/run/secrets/deploy_key.pub:ro
+    ports: ["8081:8081", "8082:8082", "8083:8083"]   # dev, staging, prod
+
+  # ---------------------------------------------------------------- security tools
+  sonarqube:
+    <<: *restart
+    image: sonarqube:26.12.0.136340-community
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar      # LAB-ONLY: database is on an internal network only
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # LAB-ONLY: skips the vm.max_map_count host check
+    volumes: [sonar-data:/opt/sonarqube/data, sonar-extensions:/opt/sonarqube/extensions]
+    ports: ["9000:9000"]
+    depends_on: [sonar-db]
+
+  sonar-db:
+    <<: *restart
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: sonar, POSTGRES_PASSWORD: sonar, POSTGRES_DB: sonar}
+    volumes: [sonar-db:/var/lib/postgresql/data]
+
+  defectdojo:                         # DefectDojo web (nginx in front of uwsgi)
+    <<: *restart
+    image: defectdojo/defectdojo-nginx:3.6.100
+    environment: {DD_UWSGI_HOST: dd-uwsgi, DD_UWSGI_PORT: "3031"}
+    volumes: [dd-media:/usr/share/nginx/html/media]
+    ports: ["8090:8080"]
+    depends_on: [dd-uwsgi]
+
+  dd-uwsgi:
+    <<: *restart
+    image: defectdojo/defectdojo-django:3.6.100
+    entrypoint: ["/wait-for-it.sh", "dd-db:5432", "-t", "60", "--", "/entrypoint-uwsgi.sh"]
+    environment: &dd-env
+      DD_DEBUG: "False"
+      DD_ALLOWED_HOSTS: "*"
+      DD_DATABASE_URL: postgresql://defectdojo:defectdojo@dd-db:5432/defectdojo
+      DD_CELERY_BROKER_URL: redis://dd-valkey:6379/0
+      DD_SECRET_KEY: lab-only-change-me-0123456789abcdef0123456789   # LAB-ONLY
+      DD_CREDENTIAL_AES_256_KEY: lab-only-aes-key-0123456789abcdef   # LAB-ONLY
+      DD_ADMIN_USER: admin
+      DD_ADMIN_MAIL: admin@lab.local
+      DD_ADMIN_PASSWORD_FILE: /run/secrets/dd_admin_pass
+      DD_SESSION_COOKIE_SECURE: "False"
+      DD_CSRF_COOKIE_SECURE: "False"
+      DD_SECURE_SSL_REDIRECT: "False"
+    volumes: [dd-media:/app/media, ./secrets/dd_admin_pass:/run/secrets/dd_admin_pass:ro]
+    depends_on: [dd-db, dd-valkey]
+
+  dd-celeryworker:
+    <<: *restart
+    image: defectdojo/defectdojo-django:3.6.100
+    entrypoint: ["/wait-for-it.sh", "dd-db:5432", "-t", "60", "--", "/entrypoint-celery-worker.sh"]
+    environment: *dd-env
+    volumes: [dd-media:/app/media, ./secrets/dd_admin_pass:/run/secrets/dd_admin_pass:ro]
+    depends_on: [dd-db, dd-valkey]
+
+  dd-celerybeat:
+    <<: *restart
+    image: defectdojo/defectdojo-django:3.6.100
+    entrypoint: ["/wait-for-it.sh", "dd-db:5432", "-t", "60", "--", "/entrypoint-celery-beat.sh"]
+    environment: *dd-env
+    volumes: [./secrets/dd_admin_pass:/run/secrets/dd_admin_pass:ro]
+    depends_on: [dd-db, dd-valkey]
+
+  dd-initializer:                     # one-shot: creates the schema and the admin user
+    image: defectdojo/defectdojo-django:3.6.100
+    entrypoint: ["/wait-for-it.sh", "dd-db:5432", "-t", "60", "--", "/entrypoint-initializer.sh"]
+    environment: *dd-env
+    volumes: [./secrets/dd_admin_pass:/run/secrets/dd_admin_pass:ro]
+    depends_on: [dd-db]
+    restart: "no"
+
+  dd-db:
+    <<: *restart
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: defectdojo, POSTGRES_PASSWORD: defectdojo, POSTGRES_DB: defectdojo}
+    volumes: [dd-db:/var/lib/postgresql/data]
+
+  dd-valkey:
+    <<: *restart
+    image: valkey/valkey:7.2-alpine
+
+  # ---------------------------------------------------------------- notifications
+  chat:                               # Mattermost stand-in: prints every webhook message (./lab.sh chat)
+    <<: *restart
+    image: python:3.12-alpine
+    command: ["python", "-u", "/catcher.py"]
+    volumes: ["./chat/catcher.py:/catcher.py:ro"]
+    ports: ["8065:8065"]
+
+volumes:
+  forgejo-data: {}
+  runner-data: {}
+  jenkins-home: {}
+  docker-certs: {}
+  docker-data: {}
+  registry-data: {}
+  dev-server-docker: {}
+  dev-server-opt: {}
+  sonar-data: {}
+  sonar-extensions: {}
+  sonar-db: {}
+  dd-media: {}
+  dd-db: {}

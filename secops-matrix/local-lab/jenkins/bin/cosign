@@ -1,0 +1,10 @@
+#!/bin/sh
+# LAB-ONLY flags: the lab registry is plain HTTP, and signatures are not sent to the public Rekor transparency log
+# (a laptop lab should not publish entries there). Real setups: HTTPS registry + keyless signing or a private Rekor.
+sub=$1; [ $# -gt 0 ] && shift
+case "$sub" in
+  sign|attest) set -- "$sub" --allow-http-registry --tlog-upload=false "$@" ;;
+  verify|verify-attestation) set -- "$sub" --allow-http-registry --insecure-ignore-tlog=true "$@" ;;
+  *) set -- "$sub" "$@" ;;
+esac
+LAB_TOOL_ARGS="--user 0 -e COSIGN_PASSWORD" exec lab-tool gcr.io/projectsigstore/cosign:v2.4.1 "$@"
