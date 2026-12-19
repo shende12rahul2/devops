@@ -50,3 +50,19 @@ Never edit `v1` in place. Fix forward: tag `v1.1`, move `v1` after smoke-testing
 
 ## Adding a new language
 Add one `case` in `vars/langTest.groovy` plus a Dockerfile in the app repo. No change to any other repo.
+
+## Forgejo gate and DevSecOps stages
+
+**Split of work.** Forgejo Actions runs only the fast pre-merge gate (`templates/forgejo/pre-merge.yml`: the repo's
+pre-commit hooks plus the commit-message check). Jenkins runs everything heavy. If Forgejo Actions or a runner is not
+available, set `preCommit: true` and Jenkins runs the hooks itself, so Jenkins alone covers every check.
+
+Stage order on Jenkins: pre-commit (optional) -> secrets (gitleaks) -> tests -> parallel source security
+(SAST Semgrep, SCA Trivy, SCA OSV-Scanner, licences, Dockerfile/IaC with hadolint + trivy config) -> build ->
+image scan -> (main) SBOM, push, cosign -> bump tag + deploy dev -> (main, if `dastUrl` set) DAST with ZAP baseline.
+
+New options: `preCommit`, `licenseScan`, `failOnLicense`, `iacScan`, `osvScan`, `dastUrl`, `failOnDast`, plus image
+overrides `hadolintImage`, `osvImage`, `zapImage`. `failOnVuln` also gates OSV and the IaC scan.
+
+Status: these stages were added after the lab run and have **not been executed**; the OSV, hadolint and ZAP images
+need registry access from the agents. The Forgejo workflow has not been run against a real Forgejo.

@@ -14,7 +14,17 @@ def call(Map cfg = [:]) {
     testCmd     : '',                         // optional override of the default test command
     trivySeverity: 'HIGH,CRITICAL',
     failOnVuln  : true,
-    agentLabel  : 'docker'
+    agentLabel  : 'docker',
+    preCommit   : false,   // true = run the pre-commit hooks on Jenkins too (fallback when Forgejo Actions is not available)
+    licenseScan : true,    // dependency licence policy (report-only unless failOnLicense)
+    failOnLicense: false,
+    iacScan     : true,    // Dockerfile + config misconfiguration (hadolint, trivy config)
+    osvScan     : true,    // second SCA opinion from OSV-Scanner
+    dastUrl     : '',      // e.g. 'http://dev-host:8081'; empty = skip. ZAP baseline runs after the dev deploy
+    failOnDast  : false,
+    hadolintImage: 'hadolint/hadolint:v2.12.0',
+    osvImage    : 'ghcr.io/google/osv-scanner:v1.9.2',
+    zapImage    : 'ghcr.io/zaproxy/zaproxy:stable'
   ] + cfg
   if (!c.name || !c.type) { error 'standardPipeline: "name" and "type" are required' }
 
@@ -27,12 +37,31 @@ def call(Map cfg = [:]) {
     }
     stages {
       stage('Checkout')       { steps { checkout scm; script { currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.IMAGE_TAG}" } } }
+      stage('Pre-commit hooks') {
+        when { expression { c.preCommit && fileExists('.pre-commit-config.yaml') } }
+        steps { sh 'pip install --quiet --user pre-commit && ~/.local/bin/pre-commit run --all-files --show-diff-on-failure' }
+      }
       stage('Secrets scan')   { steps { sh 'gitleaks detect --source . --no-banner --redact --exit-code 1' } }
       stage('Test')           { steps { script { langTest(c.type, c.testCmd) } } }
-      stage('SAST + SCA') {
+      stage('Security: source') {
         parallel {
-          stage('Semgrep (SAST)')  { steps { sh 'semgrep scan --config auto --error --quiet .' } }
-          stage('Deps (SCA)')      { steps { sh "trivy fs --scanners vuln --ignore-unfixed --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ." } }
+          stage('SAST (Semgrep)') { steps { sh 'semgrep scan --config auto --error --quiet .' } }
+          stage('SCA (Trivy)')    { steps { sh "trivy fs --scanners vuln --ignore-unfixed --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ." } }
+          stage('SCA (OSV)') {
+            when { expression { c.osvScan } }
+            steps { sh "mkdir -p reports; docker run --rm -v \"\$PWD\":/src ${c.osvImage} scan source -r /src --format table > reports/osv.txt; rc=\$?; cat reports/osv.txt; [ \$rc -eq 0 ] || ${c.failOnVuln ? 'exit 1' : 'true'}" }
+          }
+          stage('Licences') {
+            when { expression { c.licenseScan } }
+            steps { sh "trivy fs --scanners license --severity HIGH,CRITICAL --exit-code ${c.failOnLicense ? 1 : 0} --no-progress ." }
+          }
+          stage('IaC + Dockerfile') {
+            when { expression { c.iacScan && fileExists('Dockerfile') } }
+            steps {
+              sh "docker run --rm -i ${c.hadolintImage} hadolint --failure-threshold error - < Dockerfile"
+              sh "trivy config --severity HIGH,CRITICAL --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ."
+            }
+          }
         }
       }
       stage('Build image')    { steps { sh "docker build --pull --label git.sha=${env.GIT_COMMIT} -t ${env.IMAGE}:${env.IMAGE_TAG} ." } }
@@ -49,6 +78,10 @@ def call(Map cfg = [:]) {
           notifyMattermost(title: ":rocket: ${c.name} `${env.IMAGE_TAG}` is live on ${c.autoDeployEnv}",
                            text: "${releaseNotes()}\n\n[Build #${env.BUILD_NUMBER}](${env.BUILD_URL})", color: '#2EC4B6')
         } }
+      }
+      stage('DAST (ZAP baseline)') {
+        when { allOf { branch 'main'; expression { c.dastUrl } } }
+        steps { sh "mkdir -p reports && chmod 777 reports && docker run --rm -v \"\$PWD/reports\":/zap/wrk ${c.zapImage} zap-baseline.py -t ${c.dastUrl} -r zap.html${c.failOnDast ? '' : ' -I'}" }
       }
     }
     post {
