@@ -54,8 +54,17 @@ def call(Map cfg = [:]) {
       }
     }
     post {
-      success { echo "${params.ACTION} ${params.ENV}: OK" }
-      failure { echo "${params.ACTION} ${params.ENV}: FAILED. deploy.sh auto-rolls back on a failed health check; check the log above." }
+      success {
+        echo "${params.ACTION} ${params.ENV}: OK"
+        script {
+          def tags = sh(returnStdout: true, script: "grep -E '^[A-Z_]+_TAG=' envs/${params.ENV}.env | sed 's/^/- /'").trim()
+          notifyMattermost(title: ":white_check_mark: ${params.ACTION} to ${params.ENV} succeeded", text: "**Release now running on ${params.ENV}**\n${tags}\n\n[Build #${env.BUILD_NUMBER}](${env.BUILD_URL})", color: '#2EC4B6')
+        }
+      }
+      failure {
+        echo "${params.ACTION} ${params.ENV}: FAILED. deploy.sh auto-rolls back on a failed health check; check the log above."
+        script { notifyMattermost(title: ":x: ${params.ACTION} to ${params.ENV} failed", text: "deploy.sh rolls back to the last good release on a failed step. [Build #${env.BUILD_NUMBER}](${env.BUILD_URL})", color: '#E5484D') }
+      }
     }
   }
 }

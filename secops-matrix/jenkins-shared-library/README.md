@@ -35,6 +35,12 @@ docker (with compose v2), git, ssh, gitleaks, semgrep, trivy, syft, cosign.
 `workflow-aggregator` (Pipeline), `git`, `ssh-agent`, `credentials-binding`, `timestamper` (the pipeline uses `timestamps()`), and a multibranch job per repo
 (`when { branch 'main' }` only works in multibranch jobs). Found by running this on a real Jenkins: without `timestamper` the pipeline fails to compile.
 
+## Mattermost release notes
+`notifyMattermost` posts to an incoming webhook (Jenkins secret-text credential `mattermost-webhook`, URL of the form `https://chat.example.com/hooks/<id>`).
+`releaseNotes()` groups the conventional-commit subjects since the last successful build into Features / Fixes / Other.
+Messages: CI success on main (release note), CI failure on main, deploy success (tags now running) and deploy failure.
+A missing credential or a chat outage is logged and ignored; it never fails a build.
+
 ## Image scan policy
 Trivy runs with `--ignore-unfixed`: the gate blocks on HIGH/CRITICAL findings that have a fix available. Unfixed OS CVEs are not release blockers.
 Fixable OS-package findings mean the base image is stale: rebuild on a fresh base (or `apt-get upgrade` in the Dockerfile).

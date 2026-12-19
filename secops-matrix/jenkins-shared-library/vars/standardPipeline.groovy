@@ -46,13 +46,18 @@ def call(Map cfg = [:]) {
         steps { script {
           bumpTag(c.deployRepo, c.deployBranch, c.autoDeployEnv, c.name, env.IMAGE_TAG)
           build job: c.deployJob, wait: true, parameters: [string(name: 'ACTION', value: 'deploy'), string(name: 'ENV', value: c.autoDeployEnv)]
+          notifyMattermost(title: ":rocket: ${c.name} `${env.IMAGE_TAG}` is live on ${c.autoDeployEnv}",
+                           text: "${releaseNotes()}\n\n[Build #${env.BUILD_NUMBER}](${env.BUILD_URL})", color: '#2EC4B6')
         } }
       }
     }
     post {
       always  { sh "docker rmi ${env.IMAGE}:${env.IMAGE_TAG} || true"; archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true }
       success { echo "Built ${env.IMAGE}:${env.IMAGE_TAG} and deployed it to ${c.autoDeployEnv}." }
-      failure { echo "Pipeline failed - check the first red stage." }
+      failure {
+        echo "Pipeline failed - check the first red stage."
+        script { if (env.BRANCH_NAME == 'main') { notifyMattermost(title: ":x: ${c.name} build failed on main", text: "[Build #${env.BUILD_NUMBER}](${env.BUILD_URL}) - nothing was deployed.", color: '#E5484D') } }
+      }
     }
   }
 }
