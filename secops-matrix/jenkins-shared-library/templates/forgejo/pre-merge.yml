@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pre-commit
-        run: pip install pre-commit
+        run: pip install pre-commit==4.0.1
       - name: Run hooks on the files this PR changed
         run: pre-commit run --show-diff-on-failure --from-ref "origin/${{ github.base_ref }}" --to-ref HEAD
       - name: Check every commit message (conventional commits)

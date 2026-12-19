@@ -66,3 +66,19 @@ overrides `hadolintImage`, `osvImage`, `zapImage`. `failOnVuln` also gates OSV a
 
 Status: these stages were added after the lab run and have **not been executed**; the OSV, hadolint and ZAP images
 need registry access from the agents. The Forgejo workflow has not been run against a real Forgejo.
+
+## Hardening applied (security review)
+
+| Was | Now | Why |
+|---|---|---|
+| `failOnVuln: false` silently passed everything | `blockCritical: true` (default): a CRITICAL finding with a fix fails even in report-only mode | report-only must be a time-boxed exception, not a way to ship known-critical bugs |
+| exceptions had no home | accepted risks go in the repo's `.trivyignore`, one CVE per line with reason and expiry date | exceptions are reviewed in PRs and expire |
+| `semgrep --config auto` | `semgrepConfig: 'p/ci'` with `--metrics=off` | `auto` is non-deterministic and uploads metrics |
+| ZAP `:stable`, unpinned `pre-commit` | pinned image and version | the same commit must give the same pipeline result |
+| images deployed unchecked | `deploy.sh` runs `cosign verify` when `cosign.pub` is on the host | only images our CI built and signed can run |
+| migrations without backup | `deploy.sh` takes `pg_dump` before every migration | migrations are never rolled back |
+| dependencies updated by hand | `renovate.json` in every repo (needs a Renovate bot on Forgejo) | known-vulnerable versions get a PR automatically |
+
+Still recommended, not done here: run Jenkins agents as ephemeral containers without the host Docker socket; keep the
+cosign key in a KMS or use keyless signing; pin Forgejo actions by commit SHA; require signed commits on `main`;
+ship backups off the host; add runtime monitoring and alerts.

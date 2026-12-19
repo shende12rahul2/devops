@@ -13,7 +13,10 @@ def call(Map cfg = [:]) {
     autoDeployEnv: 'dev',                         // staging/prod only via the deploy job's promote action
     testCmd     : '',                         // optional override of the default test command
     trivySeverity: 'HIGH,CRITICAL',
-    failOnVuln  : true,
+    failOnVuln  : true,    // false = report HIGH findings only (time-boxed exception, not a permanent setting)
+    blockCritical: true,   // even when failOnVuln is false, a CRITICAL finding that has a fix still fails the build
+    semgrepConfig: 'p/ci', // pinned rule pack; never 'auto' (non-deterministic, needs metrics upload)
+    preCommitVersion: '4.0.1',
     agentLabel  : 'docker',
     preCommit   : false,   // true = run the pre-commit hooks on Jenkins too (fallback when Forgejo Actions is not available)
     licenseScan : true,    // dependency licence policy (report-only unless failOnLicense)
@@ -24,9 +27,18 @@ def call(Map cfg = [:]) {
     failOnDast  : false,
     hadolintImage: 'hadolint/hadolint:v2.12.0',
     osvImage    : 'ghcr.io/google/osv-scanner:v1.9.2',
-    zapImage    : 'ghcr.io/zaproxy/zaproxy:stable'
+    zapImage    : 'ghcr.io/zaproxy/zaproxy:2.16.0'   // pinned: never ':stable' or ':latest'
   ] + cfg
   if (!c.name || !c.type) { error 'standardPipeline: "name" and "type" are required' }
+
+  // Vulnerability gate. Accepted risks go in the repo's .trivyignore, one CVE per line with a reason and an expiry date.
+  def vulnScan = { String target ->
+    def base = "trivy ${target} --scanners vuln --ignore-unfixed --no-progress"
+    c.failOnVuln ? "${base} --severity ${c.trivySeverity} --exit-code 1" :
+      "${base} --severity ${c.trivySeverity} --exit-code 0" + (c.blockCritical ? " && ${base} --severity CRITICAL --exit-code 1 --quiet" : '')
+  }
+  def fsScanCmd  = vulnScan('fs .')
+  def imgScanCmd = vulnScan('image "$IMAGE:$IMAGE_TAG"')
 
   pipeline {
     agent { label c.agentLabel }
@@ -39,14 +51,14 @@ def call(Map cfg = [:]) {
       stage('Checkout')       { steps { checkout scm; script { currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.IMAGE_TAG}" } } }
       stage('Pre-commit hooks') {
         when { expression { c.preCommit && fileExists('.pre-commit-config.yaml') } }
-        steps { sh 'pip install --quiet --user pre-commit && ~/.local/bin/pre-commit run --all-files --show-diff-on-failure' }
+        steps { sh "pip install --quiet --user pre-commit==${c.preCommitVersion} && ~/.local/bin/pre-commit run --all-files --show-diff-on-failure" }
       }
       stage('Secrets scan')   { steps { sh 'gitleaks detect --source . --no-banner --redact --exit-code 1' } }
       stage('Test')           { steps { script { langTest(c.type, c.testCmd) } } }
       stage('Security: source') {
         parallel {
-          stage('SAST (Semgrep)') { steps { sh 'semgrep scan --config auto --error --quiet .' } }
-          stage('SCA (Trivy)')    { steps { sh "trivy fs --scanners vuln --ignore-unfixed --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ." } }
+          stage('SAST (Semgrep)') { steps { sh "semgrep scan --config ${c.semgrepConfig} --metrics=off --error --quiet ." } }
+          stage('SCA (Trivy)')    { steps { sh fsScanCmd } }
           stage('SCA (OSV)') {
             when { expression { c.osvScan } }
             steps { sh "mkdir -p reports; docker run --rm -v \"\$PWD\":/src ${c.osvImage} scan source -r /src --format table > reports/osv.txt; rc=\$?; cat reports/osv.txt; [ \$rc -eq 0 ] || ${c.failOnVuln ? 'exit 1' : 'true'}" }
@@ -65,7 +77,7 @@ def call(Map cfg = [:]) {
         }
       }
       stage('Build image')    { steps { sh "docker build --pull --label git.sha=${env.GIT_COMMIT} -t ${env.IMAGE}:${env.IMAGE_TAG} ." } }
-      stage('Image scan')     { steps { sh "trivy image --ignore-unfixed --severity ${c.trivySeverity} --exit-code ${c.failOnVuln ? 1 : 0} --no-progress ${env.IMAGE}:${env.IMAGE_TAG}" } }
+      stage('Image scan')     { steps { sh imgScanCmd } }
       stage('SBOM + push + sign') {
         when { branch 'main' }
         steps { script { publishImage(env.IMAGE, env.IMAGE_TAG) } }

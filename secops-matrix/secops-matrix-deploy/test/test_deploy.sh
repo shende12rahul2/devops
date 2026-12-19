@@ -36,9 +36,10 @@ python3 - "$T/docker.log" <<'PY' || fail "order"
 import sys
 l=[x for x in open(sys.argv[1]).read().splitlines()]
 idx=lambda s:next(i for i,x in enumerate(l) if s in x)
-assert idx(" pull")<idx("up -d --wait postgres")<idx("run --rm db-migrate")<idx("up -d --remove-orphans"), l
+assert idx(" pull")<idx("up -d --wait postgres")<idx("pg_dump")<idx("run --rm db-migrate")<idx("up -d --remove-orphans"), l
 PY
-pass "order: pull -> postgres -> migrate -> up"
+pass "order: pull -> postgres -> backup -> migrate -> up"
+ls "$T/host/backups/"test-*.dump >/dev/null && pass "database backup file written"
 
 echo "--- 2. second deploy with new tags, but service is DOWN -> must roll back"
 sed -i 's/_TAG=A1/_TAG=B2/' envs/test.env; kill "$SRV"; wait "$SRV" 2>/dev/null || true; SRV=""
@@ -56,4 +57,11 @@ echo "--- 4. missing secrets.env is refused"
 rm "$T/host/secrets.env"
 if ./scripts/remote-deploy.sh test > "$T/out4.log" 2>&1; then fail "should refuse"; fi
 grep -q "secrets.env missing" "$T/out4.log" && pass "refuses to deploy without secrets.env"
+echo "--- 5. unsigned image is refused before anything changes"
+printf 'POSTGRES_USER=u\nPOSTGRES_PASSWORD=p\n' > "$T/host/secrets.env"
+printf '#!/usr/bin/env bash\necho "cosign $*" >> "%s/cosign.log"; exit 1\n' "$T" > "$T/bin/cosign"; chmod +x "$T/bin/cosign"
+: > "$T/docker.log"
+if COSIGN_PUB=/dev/null ./scripts/remote-deploy.sh test > "$T/out5.log" 2>&1; then cat "$T/out5.log"; fail "unsigned image accepted"; fi
+grep -q "signature check failed" "$T/out5.log" && pass "unsigned image refused"
+! grep -q " pull" "$T/docker.log" && pass "nothing was pulled"
 echo "ALL TESTS PASSED"
